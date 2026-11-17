@@ -73,6 +73,28 @@ public class CopyOnReadMapTest {
         assertEquals(3, copies.get());
     }
 
+    @Test public void nestedUnexposedCopiesDoNotClonePrivateValuesTwice() {
+        CopyOnReadMap<String, Box> root = root();
+        Box escaped = root.get("a");
+        copies.set(0);
+        CopyOnReadMap<String, Box> child = root.copy();
+        assertEquals(1, copies.get());
+        CopyOnReadMap<String, Box> grandchild = child.copy();
+        CopyOnReadMap<String, Box> sibling = child.copy();
+        assertEquals(1, copies.get());
+        escaped.values.add(2);
+        child.get("a").values.add(3);
+        assertEquals(Arrays.asList(1), grandchild.get("a").values);
+        assertEquals(Arrays.asList(1), sibling.get("a").values);
+        assertEquals(Arrays.asList(1, 3), child.get("a").values);
+        // If no nested fork published the private clone, first access is free.
+        copies.set(0);
+        CopyOnReadMap<String, Box> direct = root.copy();
+        int cloned = copies.get();
+        direct.get("a").values.add(4);
+        assertEquals(cloned, copies.get());
+    }
+
     @Test public void mapViewsRemoveAndReplaceWithoutTemplateLeaks() {
         CopyOnReadMap<String, Box> root = root();
         CopyOnReadMap<String, Box> branch = root.copy();

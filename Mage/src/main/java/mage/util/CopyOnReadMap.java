@@ -22,6 +22,9 @@ public final class CopyOnReadMap<K, V> extends AbstractMap<K, V>
 
     private final Map<K, V> values;
     private final Set<K> owned = new HashSet<>();
+    // Fresh copies have no caller aliases yet. A nested fork may publish them
+    // as immutable templates instead of deep-copying them a second time.
+    private Set<K> exclusive;
     private final Copier<V> copier;
 
     public CopyOnReadMap(Map<K, V> detached, Copier<V> copier) {
@@ -35,10 +38,11 @@ public final class CopyOnReadMap<K, V> extends AbstractMap<K, V>
     @Override
     public synchronized CopyOnReadMap<K, V> copy() {
         CopyOnReadMap<K, V> result = new CopyOnReadMap<>(values, copier);
+        exclusive = null; // Both maps must detach before exposing a shared template.
+        if (!owned.isEmpty()) result.exclusive = new HashSet<>(owned);
         for (K key : owned) {
             V value = values.get(key);
             result.values.put(key, value == null ? null : copier.copy(value));
-            result.owned.add(key);
         }
         return result;
     }
@@ -48,7 +52,7 @@ public final class CopyOnReadMap<K, V> extends AbstractMap<K, V>
     public synchronized V get(Object key) {
         V value = values.get(key);
         if (value != null && !owned.contains(key)) {
-            value = copier.copy(value);
+            if (exclusive == null || !exclusive.remove(key)) value = copier.copy(value);
             values.put((K) key, value);
             owned.add((K) key);
         }
@@ -61,15 +65,17 @@ public final class CopyOnReadMap<K, V> extends AbstractMap<K, V>
         V previous = get(key);
         values.put(key, value);
         owned.add(key);
+        if (exclusive != null) exclusive.remove(key);
         return previous;
     }
     @Override public synchronized V remove(Object key) {
         V previous = get(key);
         values.remove(key);
         owned.remove(key);
+        if (exclusive != null) exclusive.remove(key);
         return previous;
     }
-    @Override public synchronized void clear() { values.clear(); owned.clear(); }
+    @Override public synchronized void clear() { values.clear(); owned.clear(); exclusive = null; }
 
     /** Class-only predicate cannot observe or mutate an unowned template. */
     public synchronized void forEachMatchingClass(Predicate<Class<?>> predicate, Consumer<V> action) {
@@ -111,6 +117,7 @@ public final class CopyOnReadMap<K, V> extends AbstractMap<K, V>
                     @Override public void remove() {
                         keys.remove();
                         owned.remove(current);
+                        if (exclusive != null) exclusive.remove(current);
                     }
                 };
             }
