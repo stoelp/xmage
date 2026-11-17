@@ -16,6 +16,7 @@ import java.util.UUID;
  *
  * @author LevelX2
  */
+@mage.watchers.WatcherEvents(GameEvent.EventType.LOST_LIFE)
 public class PlayerLostLifeWatcher extends Watcher {
 
     private final Map<UUID, Integer> amountOfLifeLostThisTurn = new HashMap<>();
@@ -26,6 +27,18 @@ public class PlayerLostLifeWatcher extends Watcher {
      */
     public PlayerLostLifeWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected PlayerLostLifeWatcher(final PlayerLostLifeWatcher source) {
+        super(source);
+        amountOfLifeLostThisTurn.putAll(source.amountOfLifeLostThisTurn);
+        amountOfLifeLostLastTurn.putAll(source.amountOfLifeLostLastTurn);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == PlayerLostLifeWatcher.class ? (T) new PlayerLostLifeWatcher(this) : super.copy();
     }
 
     @Override

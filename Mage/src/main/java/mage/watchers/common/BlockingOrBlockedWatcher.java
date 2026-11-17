@@ -12,6 +12,8 @@ import java.util.*;
 /**
  * @author TheElk801
  */
+@mage.watchers.WatcherEvents({GameEvent.EventType.BLOCKER_DECLARED,
+        GameEvent.EventType.END_COMBAT_STEP_POST, GameEvent.EventType.REMOVED_FROM_COMBAT})
 public class BlockingOrBlockedWatcher extends Watcher {
 
     private final Map<MageObjectReference, Set<MageObjectReference>> blockerMap = new HashMap<>();
@@ -21,6 +23,17 @@ public class BlockingOrBlockedWatcher extends Watcher {
      */
     public BlockingOrBlockedWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected BlockingOrBlockedWatcher(final BlockingOrBlockedWatcher source) {
+        super(source);
+        source.blockerMap.forEach((id, blockers) -> blockerMap.put(id, new HashSet<>(blockers)));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == BlockingOrBlockedWatcher.class ? (T) new BlockingOrBlockedWatcher(this) : super.copy();
     }
 
     @Override

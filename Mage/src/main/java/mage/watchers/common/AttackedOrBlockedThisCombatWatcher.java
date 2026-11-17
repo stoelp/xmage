@@ -12,6 +12,8 @@ import java.util.Set;
 /**
  * @author LevelX2
  */
+@mage.watchers.WatcherEvents({GameEvent.EventType.BEGIN_COMBAT_STEP_PRE,
+        GameEvent.EventType.ATTACKER_DECLARED, GameEvent.EventType.BLOCKER_DECLARED})
 public class AttackedOrBlockedThisCombatWatcher extends Watcher {
 
     private final Set<MageObjectReference> attackedThisTurnCreatures = new HashSet<>();
@@ -19,6 +21,18 @@ public class AttackedOrBlockedThisCombatWatcher extends Watcher {
 
     public AttackedOrBlockedThisCombatWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected AttackedOrBlockedThisCombatWatcher(final AttackedOrBlockedThisCombatWatcher source) {
+        super(source);
+        attackedThisTurnCreatures.addAll(source.attackedThisTurnCreatures);
+        blockedThisTurnCreatures.addAll(source.blockedThisTurnCreatures);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == AttackedOrBlockedThisCombatWatcher.class ? (T) new AttackedOrBlockedThisCombatWatcher(this) : super.copy();
     }
 
     @Override

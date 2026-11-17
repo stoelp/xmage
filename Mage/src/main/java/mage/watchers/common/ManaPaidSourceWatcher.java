@@ -24,6 +24,7 @@ import java.util.UUID;
  *
  * @author TheElk801
  */
+@mage.watchers.WatcherEvents({GameEvent.EventType.ZONE_CHANGE, GameEvent.EventType.MANA_PAID})
 public class ManaPaidSourceWatcher extends Watcher {
 
     private static final class ManaPaidTracker implements Serializable, Copyable<ManaPaidTracker> {
@@ -120,6 +121,17 @@ public class ManaPaidSourceWatcher extends Watcher {
      */
     public ManaPaidSourceWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected ManaPaidSourceWatcher(final ManaPaidSourceWatcher source) {
+        super(source);
+        source.manaMap.forEach((id, tracker) -> manaMap.put(id, tracker == null ? null : tracker.copy()));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == ManaPaidSourceWatcher.class ? (T) new ManaPaidSourceWatcher(this) : super.copy();
     }
 
     @Override

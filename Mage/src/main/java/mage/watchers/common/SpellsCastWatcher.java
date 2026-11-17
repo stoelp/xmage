@@ -18,6 +18,7 @@ import java.util.stream.Stream;
 /**
  * @author LevelX2
  */
+@mage.watchers.WatcherEvents(GameEvent.EventType.SPELL_CAST)
 public class SpellsCastWatcher extends Watcher {
 
     private final Map<UUID, List<Spell>> spellsCast = new HashMap<>();
@@ -29,6 +30,27 @@ public class SpellsCastWatcher extends Watcher {
      */
     public SpellsCastWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected SpellsCastWatcher(final SpellsCastWatcher source) {
+        super(source);
+        copySpells(source.spellsCast, spellsCast);
+        copySpells(source.spellsCastFromGraveyard, spellsCastFromGraveyard);
+        nonCreatureSpells = source.nonCreatureSpells;
+    }
+
+    private static void copySpells(Map<UUID, List<Spell>> source, Map<UUID, List<Spell>> target) {
+        source.forEach((id, spells) -> {
+            List<Spell> copies = new ArrayList<>(spells.size());
+            spells.forEach(spell -> copies.add(spell == null ? null : spell.copy()));
+            target.put(id, copies);
+        });
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == SpellsCastWatcher.class ? (T) new SpellsCastWatcher(this) : super.copy();
     }
 
     @Override

@@ -17,12 +17,24 @@ import java.util.UUID;
  *
  * @author spjspj
  */
+@mage.watchers.WatcherEvents(GameEvent.EventType.DIE_ROLLED)
 public class PlanarRollWatcher extends Watcher {
 
     private final Map<UUID, Integer> numberTimesPlanarDieRolled = new HashMap<>();
 
     public PlanarRollWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected PlanarRollWatcher(final PlanarRollWatcher source) {
+        super(source);
+        numberTimesPlanarDieRolled.putAll(source.numberTimesPlanarDieRolled);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == PlanarRollWatcher.class ? (T) new PlanarRollWatcher(this) : super.copy();
     }
 
     @Override

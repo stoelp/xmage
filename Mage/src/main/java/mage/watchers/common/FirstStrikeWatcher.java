@@ -13,6 +13,7 @@ import java.util.UUID;
 /**
  * @author xenohedron
  */
+@mage.watchers.WatcherEvents(GameEvent.EventType.COMBAT_PHASE_POST)
 public class FirstStrikeWatcher extends Watcher {
 
     // creatures that had first strike or double strike for the first strike combat damage step of this combat phase
@@ -25,6 +26,17 @@ public class FirstStrikeWatcher extends Watcher {
     public FirstStrikeWatcher() {
         super(WatcherScope.GAME);
         this.firstStrikingCreatures = new HashSet<>();
+    }
+
+    protected FirstStrikeWatcher(final FirstStrikeWatcher source) {
+        super(source);
+        firstStrikingCreatures = new HashSet<>(source.firstStrikingCreatures);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == FirstStrikeWatcher.class ? (T) new FirstStrikeWatcher(this) : super.copy();
     }
 
     @Override

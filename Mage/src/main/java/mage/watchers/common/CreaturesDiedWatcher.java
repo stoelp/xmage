@@ -14,6 +14,7 @@ import java.util.UUID;
 /**
  * @author LevelX2
  */
+@mage.watchers.WatcherEvents(GameEvent.EventType.ZONE_CHANGE)
 public class CreaturesDiedWatcher extends Watcher {
 
     private final Map<UUID, Integer> amountOfCreaturesThatDiedByController = new HashMap<>();
@@ -24,6 +25,18 @@ public class CreaturesDiedWatcher extends Watcher {
      */
     public CreaturesDiedWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected CreaturesDiedWatcher(final CreaturesDiedWatcher source) {
+        super(source);
+        amountOfCreaturesThatDiedByController.putAll(source.amountOfCreaturesThatDiedByController);
+        amountOfCreaturesThatDiedByOwner.putAll(source.amountOfCreaturesThatDiedByOwner);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == CreaturesDiedWatcher.class ? (T) new CreaturesDiedWatcher(this) : super.copy();
     }
 
     @Override

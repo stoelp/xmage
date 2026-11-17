@@ -13,6 +13,7 @@ import java.util.UUID;
  * @author TheElk801
  */
 
+@mage.watchers.WatcherEvents(GameEvent.EventType.DREW_CARD)
 public class CardsDrawnThisTurnWatcher extends Watcher {
 
     private final Map<UUID, Integer> cardsDrawnThisTurn = new HashMap<>();
@@ -22,6 +23,17 @@ public class CardsDrawnThisTurnWatcher extends Watcher {
      */
     public CardsDrawnThisTurnWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected CardsDrawnThisTurnWatcher(final CardsDrawnThisTurnWatcher source) {
+        super(source);
+        cardsDrawnThisTurn.putAll(source.cardsDrawnThisTurn);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == CardsDrawnThisTurnWatcher.class ? (T) new CardsDrawnThisTurnWatcher(this) : super.copy();
     }
 
     @Override

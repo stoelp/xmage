@@ -11,6 +11,7 @@ import java.util.*;
 /**
  * @author nantuko, BetaSteward_at_googlemail.com
  */
+@mage.watchers.WatcherEvents(GameEvent.EventType.SPELL_CAST)
 public class CastSpellLastTurnWatcher extends Watcher {
 
     private final Map<UUID, Integer> amountOfSpellsCastOnPrevTurn = new HashMap<>();
@@ -24,6 +25,21 @@ public class CastSpellLastTurnWatcher extends Watcher {
      */
     public CastSpellLastTurnWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected CastSpellLastTurnWatcher(final CastSpellLastTurnWatcher source) {
+        super(source);
+        amountOfSpellsCastOnPrevTurn.putAll(source.amountOfSpellsCastOnPrevTurn);
+        amountOfSpellsCastOnCurrentTurn.putAll(source.amountOfSpellsCastOnCurrentTurn);
+        spellsCastThisTurnInOrder.addAll(source.spellsCastThisTurnInOrder);
+        activePlayerPrevTurnCount = source.activePlayerPrevTurnCount;
+        activePlayerThisTurnCount = source.activePlayerThisTurnCount;
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == CastSpellLastTurnWatcher.class ? (T) new CastSpellLastTurnWatcher(this) : super.copy();
     }
 
     @Override

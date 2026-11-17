@@ -1504,6 +1504,13 @@ public class GameState implements Serializable, Copyable<GameState> {
         this.watchers.add(newWatcher);
     }
 
+    /** Opt-in for a freshly detached search root only. Live objects or retained
+     * mutable aliases must never be passed through this ownership boundary. */
+    public void enableCopyOnReadForSearch() {
+        watchers.enableCopyOnRead();
+        battlefield.enableCopyOnRead();
+    }
+
     public void resetWatchers() {
         this.watchers.reset();
     }

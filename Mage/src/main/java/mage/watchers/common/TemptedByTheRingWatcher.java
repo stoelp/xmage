@@ -13,6 +13,7 @@ import java.util.UUID;
 /**
  * @author TheElk801
  */
+@mage.watchers.WatcherEvents({GameEvent.EventType.TEMPTED_BY_RING, GameEvent.EventType.BEGINNING_PHASE_PRE})
 public class TemptedByTheRingWatcher extends Watcher {
 
     private final Map<UUID, Integer> map = new HashMap<>();
@@ -22,6 +23,17 @@ public class TemptedByTheRingWatcher extends Watcher {
      */
     public TemptedByTheRingWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected TemptedByTheRingWatcher(final TemptedByTheRingWatcher source) {
+        super(source);
+        map.putAll(source.map);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == TemptedByTheRingWatcher.class ? (T) new TemptedByTheRingWatcher(this) : super.copy();
     }
 
     @Override

@@ -14,6 +14,7 @@ import mage.watchers.Watcher;
  *
  * @author LevelX2
  */
+@mage.watchers.WatcherEvents(GameEvent.EventType.BLOCKER_DECLARED)
 public class BlockedAttackerWatcher extends Watcher {
 
     // key: blocking creatures
@@ -25,6 +26,17 @@ public class BlockedAttackerWatcher extends Watcher {
      */
     public BlockedAttackerWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected BlockedAttackerWatcher(final BlockedAttackerWatcher source) {
+        super(source);
+        source.blockerMap.forEach((id, blockers) -> blockerMap.put(id, new HashSet<>(blockers)));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == BlockedAttackerWatcher.class ? (T) new BlockedAttackerWatcher(this) : super.copy();
     }
 
     @Override

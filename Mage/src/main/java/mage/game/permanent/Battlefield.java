@@ -6,10 +6,10 @@ import mage.constants.CardType;
 import mage.constants.RangeOfInfluence;
 import mage.filter.FilterPermanent;
 import mage.game.Game;
+import mage.util.CopyOnReadMap;
 
 import java.io.Serializable;
 import java.util.*;
-import java.util.Map.Entry;
 import java.util.stream.Collectors;
 
 /**
@@ -17,18 +17,38 @@ import java.util.stream.Collectors;
  */
 public class Battlefield implements Serializable {
 
-    private final Map<UUID, Permanent> field = new LinkedHashMap<>();
-    private final Map<UUID, Permanent> permanentsEntering = new LinkedHashMap<>();
+    private Map<UUID, Permanent> field;
+    private Map<UUID, Permanent> permanentsEntering;
 
     public Battlefield() {
+        field = new LinkedHashMap<>();
+        permanentsEntering = new LinkedHashMap<>();
     }
 
     protected Battlefield(final Battlefield battlefield) {
-        for (Entry<UUID, Permanent> entry : battlefield.field.entrySet()) {
-            field.put(entry.getKey(), entry.getValue().copy());
+        field = copyPermanents(battlefield.field);
+        permanentsEntering = copyPermanents(battlefield.permanentsEntering);
+    }
+
+    @SuppressWarnings("unchecked")
+    private static Map<UUID, Permanent> copyPermanents(Map<UUID, Permanent> source) {
+        if (source instanceof CopyOnReadMap) {
+            return ((CopyOnReadMap<UUID, Permanent>) source).copy();
         }
-        for (Entry<UUID, Permanent> entry : battlefield.permanentsEntering.entrySet()) {
-            permanentsEntering.put(entry.getKey(), entry.getValue().copy());
+        Map<UUID, Permanent> result = new LinkedHashMap<>();
+        source.forEach((id, permanent) -> result.put(id, permanent.copy()));
+        return result;
+    }
+
+    /** Only call on a freshly detached search root, before any value escapes.
+     * No abilities/blueprints are shared once a permanent is returned to callers.
+     */
+    public void enableCopyOnRead() {
+        if (!field.isEmpty() && !(field instanceof CopyOnReadMap)) {
+            field = new CopyOnReadMap<>(field, Permanent::copy);
+        }
+        if (!permanentsEntering.isEmpty() && !(permanentsEntering instanceof CopyOnReadMap)) {
+            permanentsEntering = new CopyOnReadMap<>(permanentsEntering, Permanent::copy);
         }
     }
 

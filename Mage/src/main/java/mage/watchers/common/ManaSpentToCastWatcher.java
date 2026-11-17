@@ -20,6 +20,7 @@ import java.util.Map;
  *
  * @author LevelX2
  */
+@mage.watchers.WatcherEvents(GameEvent.EventType.SPELL_CAST)
 public class ManaSpentToCastWatcher extends Watcher {
 
     private final Map<MageObjectReference, Mana> manaMap = new HashMap<>();
@@ -29,6 +30,17 @@ public class ManaSpentToCastWatcher extends Watcher {
      */
     public ManaSpentToCastWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected ManaSpentToCastWatcher(final ManaSpentToCastWatcher source) {
+        super(source);
+        source.manaMap.forEach((id, mana) -> manaMap.put(id, mana == null ? null : mana.copy()));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == ManaSpentToCastWatcher.class ? (T) new ManaSpentToCastWatcher(this) : super.copy();
     }
 
     @Override

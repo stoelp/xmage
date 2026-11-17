@@ -19,6 +19,7 @@ import java.util.*;
  *
  * @author JayDi85
  */
+@mage.watchers.WatcherEvents({GameEvent.EventType.LAND_PLAYED, GameEvent.EventType.SPELL_CAST})
 public class CommanderPlaysCountWatcher extends Watcher {
 
     private final Map<UUID, Integer> playsCount = new HashMap<>();
@@ -29,6 +30,18 @@ public class CommanderPlaysCountWatcher extends Watcher {
      */
     public CommanderPlaysCountWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected CommanderPlaysCountWatcher(final CommanderPlaysCountWatcher source) {
+        super(source);
+        playsCount.putAll(source.playsCount);
+        playerCount.putAll(source.playerCount);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == CommanderPlaysCountWatcher.class ? (T) new CommanderPlaysCountWatcher(this) : super.copy();
     }
 
     @Override

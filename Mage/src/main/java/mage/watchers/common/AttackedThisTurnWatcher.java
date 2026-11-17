@@ -15,6 +15,7 @@ import java.util.Set;
 /**
  * @author magenoxx_at_gmail.com
  */
+@mage.watchers.WatcherEvents(GameEvent.EventType.ATTACKER_DECLARED)
 public class AttackedThisTurnWatcher extends Watcher {
 
     private final Set<MageObjectReference> attackedThisTurnCreatures = new HashSet<>();
@@ -28,6 +29,20 @@ public class AttackedThisTurnWatcher extends Watcher {
      */
     public AttackedThisTurnWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected AttackedThisTurnWatcher(final AttackedThisTurnWatcher source) {
+        super(source);
+        attackedThisTurnCreatures.addAll(source.attackedThisTurnCreatures);
+        attackedThisTurnCreaturesCounts.putAll(source.attackedThisTurnCreaturesCounts);
+        source.attackedThisTurnCreaturesPermanentLKI.forEach(permanent ->
+                attackedThisTurnCreaturesPermanentLKI.add(permanent == null ? null : permanent.copy()));
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == AttackedThisTurnWatcher.class ? (T) new AttackedThisTurnWatcher(this) : super.copy();
     }
 
     @Override

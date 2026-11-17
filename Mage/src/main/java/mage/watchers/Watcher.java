@@ -4,7 +4,6 @@ import mage.constants.WatcherScope;
 import mage.game.Game;
 import mage.game.events.GameEvent;
 import mage.util.CardUtil;
-import org.apache.log4j.Logger;
 
 import java.io.Serializable;
 import java.lang.reflect.*;
@@ -16,8 +15,6 @@ import java.util.*;
  * @author BetaSteward_at_googlemail.com
  */
 public abstract class Watcher implements Serializable {
-
-    private static final Logger logger = Logger.getLogger(Watcher.class);
 
     protected UUID controllerId;
     protected UUID sourceId;
@@ -78,48 +75,77 @@ public abstract class Watcher implements Serializable {
 
     public abstract void watch(GameEvent event, Game game);
 
-    public <T extends Watcher> T copy() {
-        try {
-            //use getDeclaredConstructors to allow for package-private constructors (i.e. omit public)
-            List<?> constructors = Arrays.asList(this.getClass().getDeclaredConstructors());
-            if (constructors.size() > 1) {
-                logger.error(getClass().getSimpleName() + " has multiple constructors");
-                return null;
+    private static final class CopyMetadata {
+        final Constructor<?> constructor;
+        final Object[] arguments;
+        final Field[] fields;
+
+        CopyMetadata(Class<?> type) {
+            Constructor<?>[] constructors = type.getDeclaredConstructors();
+            // Typed implementations may also have a copy constructor.
+            List<Constructor<?>> candidates = new ArrayList<>();
+            for (Constructor<?> candidate : constructors) {
+                if (candidate.getParameterCount() != 1 || candidate.getParameterTypes()[0] != type) {
+                    candidates.add(candidate);
+                }
             }
-
-            Constructor<? extends Watcher> constructor = (Constructor<? extends Watcher>) constructors.get(0);
-
-            // collect all fields
+            if (candidates.size() != 1) {
+                throw new IllegalStateException(type.getName() + " has ambiguous watcher constructors");
+            }
+            constructor = candidates.get(0);
             constructor.setAccessible(true);
-            Object[] args = new Object[constructor.getParameterCount()];
-            for (int index = 0; index < constructor.getParameterTypes().length; index++) {
-                Class<?> parameterType = constructor.getParameterTypes()[index];
-                if (parameterType.isPrimitive()) {
-                    if (parameterType.getSimpleName().equalsIgnoreCase("boolean")) {
-                        args[index] = false;
-                    }
-                } else {
-                    args[index] = null;
+            Class<?>[] parameters = constructor.getParameterTypes();
+            arguments = new Object[parameters.length];
+            for (int i = 0; i < parameters.length; i++) {
+                if (parameters[i].isPrimitive()) {
+                    arguments[i] = Array.get(Array.newInstance(parameters[i], 1), 0);
                 }
-
             }
-            T watcher = (T) constructor.newInstance(args);
             List<Field> allFields = new ArrayList<>();
-            allFields.addAll(Arrays.asList(getClass().getDeclaredFields()));
-            allFields.addAll(Arrays.asList(getClass().getSuperclass().getDeclaredFields()));
-
-            // copy field's values
-            for (Field field : allFields) {
-                if (!Modifier.isStatic(field.getModifiers())) {
-                    field.setAccessible(true);
-                    field.set(watcher, CardUtil.deepCopyObject(field.get(this)));
+            for (Class<?> owner = type; owner != Object.class; owner = owner.getSuperclass()) {
+                for (Field field : owner.getDeclaredFields()) {
+                    if (!Modifier.isStatic(field.getModifiers())) {
+                        field.setAccessible(true);
+                        allFields.add(field);
+                    }
                 }
+            }
+            fields = allFields.toArray(new Field[0]);
+        }
+    }
+
+    private static final ClassValue<CopyMetadata> COPY_METADATA = new ClassValue<CopyMetadata>() {
+        @Override
+        protected CopyMetadata computeValue(Class<?> type) {
+            return new CopyMetadata(type);
+        }
+    };
+
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        CopyMetadata metadata = COPY_METADATA.get(getClass());
+        try {
+            T watcher = (T) metadata.constructor.newInstance(metadata.arguments);
+            for (Field field : metadata.fields) {
+                field.set(watcher, CardUtil.deepCopyObject(field.get(this)));
             }
             return watcher;
         } catch (InstantiationException | IllegalAccessException | InvocationTargetException e) {
-            logger.error("Can't copy watcher: " + e.getMessage(), e);
+            throw new IllegalStateException("Can't copy watcher " + getClass().getName(), e);
         }
-        return null;
+    }
+
+    private static final ClassValue<Set<GameEvent.EventType>> EVENTS = new ClassValue<Set<GameEvent.EventType>>() {
+        @Override
+        protected Set<GameEvent.EventType> computeValue(Class<?> type) {
+            WatcherEvents annotation = type.getDeclaredAnnotation(WatcherEvents.class);
+            return annotation == null ? EnumSet.allOf(GameEvent.EventType.class)
+                    : Collections.unmodifiableSet(new HashSet<>(Arrays.asList(annotation.value())));
+        }
+    };
+
+    static boolean observes(Class<?> type, GameEvent.EventType event) {
+        return EVENTS.get(type).contains(event);
     }
 
     public WatcherScope getScope() {

@@ -13,6 +13,7 @@ import java.util.UUID;
 /**
  * @author TheElk801
  */
+@mage.watchers.WatcherEvents(GameEvent.EventType.END_TURN_STEP_PRE)
 public class EndStepCountWatcher extends Watcher {
 
     private final Map<UUID, Integer> playerMap = new HashMap<>();
@@ -22,6 +23,17 @@ public class EndStepCountWatcher extends Watcher {
      */
     public EndStepCountWatcher() {
         super(WatcherScope.GAME);
+    }
+
+    protected EndStepCountWatcher(final EndStepCountWatcher source) {
+        super(source);
+        playerMap.putAll(source.playerMap);
+    }
+
+    @Override
+    @SuppressWarnings("unchecked")
+    public <T extends Watcher> T copy() {
+        return getClass() == EndStepCountWatcher.class ? (T) new EndStepCountWatcher(this) : super.copy();
     }
 
     @Override
