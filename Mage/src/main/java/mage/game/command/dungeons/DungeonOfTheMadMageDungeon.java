@@ -123,15 +123,18 @@ class RunestoneCavernsEffect extends OneShotEffect {
             return false;
         }
         player.moveCards(cards, Zone.EXILED, source, game);
+        cards.retainZone(Zone.EXILED, game);
         while (!cards.isEmpty()) {
+            int before = cards.size();
             for (Card card : cards.getCards(game)) {
-                if (!player.chooseUse(Outcome.PlayForFree, "Play " + card.getName() + "?", source, game)) {
-                    continue;
+                if (game.getState().getZone(card.getId()) == Zone.EXILED
+                        && player.chooseUse(Outcome.Benefit, "Play " + card.getName() + "?", source, game)) {
+                    player.playCard(card, game, false, new ApprovingObject(source, game));
                 }
-                player.playCard(card, game, false, new ApprovingObject(source, game));
             }
+            // A canceled or illegal play can leave every card in exile. Don't retry forever.
             cards.retainZone(Zone.EXILED, game);
-            if (cards.isEmpty() || !player.chooseUse(
+            if (cards.isEmpty() || cards.size() == before || !player.chooseUse(
                     Outcome.PlayForFree, "Continue playing the exiled cards?", source, game
             )) {
                 break;

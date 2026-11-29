@@ -570,6 +570,8 @@ public abstract class GameImpl implements Game {
         if (player != null) {
             informPlayers(player.getLogName() + " has completed " + dungeon.getLogName());
         }
+        // Venturing again can remove a dungeon before its last room trigger resolves.
+        rememberLKI(Zone.COMMAND, dungeon);
         state.getCommand().remove(dungeon);
         fireEvent(GameEvent.getEvent(
                 GameEvent.EventType.DUNGEON_COMPLETED, dungeon.getId(), null,
@@ -3814,7 +3816,7 @@ public abstract class GameImpl implements Game {
     @Override
     public void rememberLKI(Zone zone, MageObject object) {
         UUID objectId = object.getId();
-        if (object instanceof Permanent || object instanceof StackObject) {
+        if (object instanceof Permanent || object instanceof StackObject || object instanceof Dungeon) {
             MageObject copy = object.copy();
 
             Map<UUID, MageObject> lkiMap = lki.computeIfAbsent(zone, k -> new HashMap<>());

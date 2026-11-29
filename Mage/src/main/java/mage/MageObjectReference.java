@@ -80,26 +80,21 @@ public class MageObjectReference implements Comparable<MageObjectReference>, Ser
         }
 
         MageObject mageObject = game.getObject(sourceId);
-        if (mageObject != null) {
-            this.zoneChangeCounter = mageObject.getZoneChangeCounter(game);
-        } else {
-            if (game.getPlayerList().contains(sourceId)) {
-                this.zoneChangeCounter = 0;
-            } else {
-                logger.error("The provided sourceId is not connected to an object in the game id: " + sourceId);
-                for (StackObject stackObject : game.getStack()) {
-                    logger.error("StackObject: " + stackObject.getId() + " sourceId " + stackObject.getSourceId() + " name " + stackObject.getName());
-                }
+        if (mageObject == null && !game.getPlayerList().contains(sourceId)) {
+            mageObject = game.getLastKnownInformation(sourceId, Zone.COMMAND);
+            if (mageObject == null) {
                 mageObject = game.getLastKnownInformation(sourceId, Zone.STACK);
-                if (mageObject != null) {
-                    this.zoneChangeCounter = mageObject.getZoneChangeCounter(game);
-                    logger.error("SourceId found in LKI");
-                } else {
-                    this.zoneChangeCounter = 0;
-                    logger.error("SourceId NOT found in LKI");
+            }
+            if (mageObject == null) {
+                logger.error("The provided sourceId is not connected to an object in the game id: " + sourceId);
+                if (logger.isDebugEnabled()) {
+                    for (StackObject stackObject : game.getStack()) {
+                        logger.debug("StackObject: " + stackObject.getId() + " sourceId " + stackObject.getSourceId() + " name " + stackObject.getName());
+                    }
                 }
             }
         }
+        this.zoneChangeCounter = mageObject == null ? 0 : mageObject.getZoneChangeCounter(game);
     }
 
     @Override

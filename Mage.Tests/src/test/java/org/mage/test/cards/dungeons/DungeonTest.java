@@ -1,5 +1,7 @@
 package org.mage.test.cards.dungeons;
 
+import mage.MageObjectReference;
+import mage.abilities.Ability;
 import mage.abilities.common.SimpleActivatedAbility;
 import mage.abilities.costs.mana.GenericManaCost;
 import mage.abilities.effects.keyword.VentureIntoTheDungeonEffect;
@@ -7,6 +9,7 @@ import mage.abilities.keyword.DoubleStrikeAbility;
 import mage.constants.PhaseStep;
 import mage.constants.Zone;
 import mage.counters.CounterType;
+import mage.game.Game;
 import mage.game.command.Dungeon;
 import org.junit.Assert;
 import org.junit.Test;
@@ -372,6 +375,57 @@ public class DungeonTest extends CardTestPlayerBase {
 
         assertHandCount(playerA, DUNGEON_CRAWLER, 1);
         assertDungeonRoom(null, null);
+    }
+
+    @Test
+    public void ventureAgainWhileFinalRoomTriggerIsOnTheStack() {
+        makeTester();
+        addCustomCardWithAbility("venture again", playerA,
+                new SimpleActivatedAbility(new VentureAndCheckPreviousDungeonEffect(), new GenericManaCost(0)));
+
+        activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "{0}: Venture into");
+        setChoice(playerA, LOST_MINE_OF_PHANDELVER);
+        waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN);
+        activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "{0}: Venture into");
+        setChoice(playerA, true); // Goblin Lair
+        waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN);
+        activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "{0}: Venture into");
+        setChoice(playerA, false); // Dark Pool
+        waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN);
+        activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "{0}: Venture into");
+        waitStackResolved(1, PhaseStep.PRECOMBAT_MAIN, playerA, true); // Resolve the venture, not the room trigger.
+        activateAbility(1, PhaseStep.PRECOMBAT_MAIN, playerA, "{0}: Venture again");
+        setChoice(playerA, DUNGEON_OF_THE_MAD_MAGE);
+
+        setStopAt(1, PhaseStep.POSTCOMBAT_MAIN);
+        execute();
+
+        assertDungeonRoom(DUNGEON_OF_THE_MAD_MAGE, "Yawning Portal");
+        assertHandCount(playerA, 1); // The old dungeon's final room still drew a card.
+    }
+
+    private static class VentureAndCheckPreviousDungeonEffect extends VentureIntoTheDungeonEffect {
+        VentureAndCheckPreviousDungeonEffect() {
+            staticText = "venture again";
+        }
+
+        @Override
+        public VentureAndCheckPreviousDungeonEffect copy() {
+            return new VentureAndCheckPreviousDungeonEffect();
+        }
+
+        @Override
+        public boolean apply(Game game, Ability source) {
+            Dungeon oldDungeon = game.getPlayerDungeon(source.getControllerId());
+            Assert.assertNotNull(oldDungeon);
+            Assert.assertEquals("Temple of Dumathoin", oldDungeon.getCurrentRoom().getName());
+            Assert.assertTrue(game.getStack().stream().anyMatch(item -> oldDungeon.getId().equals(item.getSourceId())));
+            Assert.assertTrue(super.apply(game, source));
+            Assert.assertNull(game.getDungeon(oldDungeon.getId()));
+            Assert.assertTrue(new MageObjectReference(oldDungeon.getId(), game)
+                    .refersTo(game.getLastKnownInformation(oldDungeon.getId(), Zone.COMMAND), game));
+            return true;
+        }
     }
 
     @Test

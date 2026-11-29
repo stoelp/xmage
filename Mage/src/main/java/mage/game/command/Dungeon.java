@@ -81,7 +81,7 @@ public class Dungeon extends CommandObjectImpl {
             }
             this.addRoom(copiedRoom);
         }
-        this.currentRoom = copyMap.computeIfAbsent(dungeon.currentRoom.getName(), (s) -> dungeon.currentRoom.copy());
+        this.currentRoom = dungeon.currentRoom == null ? null : copyMap.get(dungeon.currentRoom.getName());
     }
 
     public void addRoom(DungeonRoom room) {
