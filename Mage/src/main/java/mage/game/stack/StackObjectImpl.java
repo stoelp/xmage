@@ -345,27 +345,32 @@ public abstract class StackObjectImpl implements StackObject {
                     ability,
                     game))) {
 
-                // try single target replacement by a new
-                Set<UUID> possibleTargets = newTarget.possibleTargets(getControllerId(), ability, game);
-                if (forceChange && possibleTargets != null && possibleTargets.size() > 1) { // controller of spell must be used (e.g. TargetOpponent)
-                    // required replacement of 1 target
-                    int iteration = 0;
-                    do {
-                        if (iteration > 0 && !game.isSimulation()) {
-                            game.informPlayer(targetController, "You may only select exactly one target that must be different from the origin target!");
-                        }
-                        iteration++;
+                if (forceChange) {
+                    // The original target is not a legal replacement. Filter a separate
+                    // target so the original remains valid if there is no alternative.
+                    Target replacement = newTarget.copy();
+                    Predicate<MageItem> differentTarget = (item, currentGame) -> !oldTargetId.equals(item.getId());
+                    replacement.getFilter().add(differentTarget);
+                    replacement.setMinNumberOfTargets(1);
+                    replacement.setMaxNumberOfTargets(1);
+                    replacement.setRequired(true);
 
-                        // TODO: bugged, must use tempTarget here also must keep amount value?
-                        newTarget.clearChosen();
-                        newTarget.chooseTarget(outcome, getControllerId(), ability, game);
-
-                        // workaround to stop infinite AI choose (remove after chooseTarget can be called with extra filter to disable some ids)
-                        if (iteration > 10) {
-                            break;
+                    UUID spellControllerId = getControllerId(); // e.g. for TargetOpponent
+                    Set<UUID> alternatives = replacement.possibleTargets(spellControllerId, ability, game);
+                    UUID selectedId = oldTargetId;
+                    if (alternatives != null && !alternatives.isEmpty()) {
+                        for (int attempt = 0; attempt < 11 && targetController.canRespond(); attempt++) {
+                            replacement.clearChosen();
+                            if (replacement.chooseTarget(outcome, spellControllerId, ability, game)
+                                    && replacement.getSize() == 1
+                                    && alternatives.contains(replacement.getFirstTarget())
+                                    && !oldTargetId.equals(replacement.getFirstTarget())) {
+                                selectedId = replacement.getFirstTarget();
+                                break;
+                            }
                         }
                     }
-                    while (targetController.canRespond() && (oldTargetId.equals(newTarget.getFirstTarget()) || newTarget.getTargets().size() != 1));
+                    newTarget.addTarget(selectedId, target.getTargetAmount(oldTargetId), ability, game, true);
                 } else {
                     // optional replacement of 1 target (amount value must be same)
 

@@ -63,6 +63,26 @@ public class MisdirectionTest extends CardTestPlayerBase {
     }
 
     @Test
+    public void test_MisdirectionAutoChoosesOnlyDifferentPlayer() {
+        addCard(Zone.HAND, playerA, "Thoughtseize");
+        addCard(Zone.HAND, playerA, "Misdirection");
+        addCard(Zone.BATTLEFIELD, playerA, "Swamp");
+        addCard(Zone.BATTLEFIELD, playerA, "Island", 5);
+        addCard(Zone.HAND, playerA, "Ashcoat Bear");
+        addCard(Zone.HAND, playerB, "Silvercoat Lion");
+
+        castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Thoughtseize", playerA);
+        castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Misdirection", "Thoughtseize", "Thoughtseize");
+        // Do not script a replacement target: B must be the sole candidate.
+        setChoice(playerA, "Silvercoat Lion");
+        setStopAt(1, PhaseStep.BEGIN_COMBAT);
+        execute();
+
+        assertHandCount(playerA, "Ashcoat Bear", 1);
+        assertGraveyardCount(playerB, "Silvercoat Lion", 1);
+    }
+
+    @Test
     public void test_MisdirectionCantTargetToIllegal() {
         // Target opponent discards two cards. Put the top two cards of your library into your graveyard.
         addCard(Zone.HAND, playerA, "Rakshasa's Secret"); // {2}{B}
@@ -82,7 +102,6 @@ public class MisdirectionTest extends CardTestPlayerBase {
         castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Rakshasa's Secret", playerB);
         // cast misdir, but it's not apply and target will be same
         castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerB, "Misdirection", "Rakshasa's Secret", "Rakshasa's Secret");
-        addTarget(playerB, playerB); // new target for rakhas will be same B
         // B must select cards to discard (2 lions, not bears)
         setChoice(playerB, "Silvercoat Lion"); // select target 1
         setChoice(playerB, "Silvercoat Lion"); // select target 2
@@ -118,8 +137,7 @@ public class MisdirectionTest extends CardTestPlayerBase {
 
         castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerA, "Public Execution", "Pillarfield Ox");
         castSpell(1, PhaseStep.PRECOMBAT_MAIN, playerB, "Misdirection", "Public Execution", "Public Execution");
-        addTarget(playerB, "Custodian of the Trove");
-
+        // The spell can only be redirected to the other creature.
         setStopAt(1, PhaseStep.BEGIN_COMBAT);
         execute();
 
