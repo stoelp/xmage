@@ -11,6 +11,10 @@ import mage.constants.Zone;
 import mage.counters.CounterType;
 import mage.game.Game;
 import mage.game.command.Dungeon;
+import mage.game.stack.StackObject;
+import mage.players.Player;
+import mage.view.CardView;
+import mage.view.GameView;
 import org.junit.Assert;
 import org.junit.Test;
 import org.mage.test.player.TestPlayer;
@@ -419,11 +423,19 @@ public class DungeonTest extends CardTestPlayerBase {
             Dungeon oldDungeon = game.getPlayerDungeon(source.getControllerId());
             Assert.assertNotNull(oldDungeon);
             Assert.assertEquals("Temple of Dumathoin", oldDungeon.getCurrentRoom().getName());
-            Assert.assertTrue(game.getStack().stream().anyMatch(item -> oldDungeon.getId().equals(item.getSourceId())));
+            StackObject temple = game.getStack().stream()
+                    .filter(item -> oldDungeon.getId().equals(item.getSourceId()))
+                    .findFirst().orElseThrow(() -> new AssertionError("Temple trigger missing from stack"));
             Assert.assertTrue(super.apply(game, source));
             Assert.assertNull(game.getDungeon(oldDungeon.getId()));
             Assert.assertTrue(new MageObjectReference(oldDungeon.getId(), game)
                     .refersTo(game.getLastKnownInformation(oldDungeon.getId(), Zone.COMMAND), game));
+            for (Player player : game.getPlayers().values()) {
+                GameView view = new GameView(game.getState(), game, player.getId(), null);
+                CardView trigger = view.getStack().get(temple.getId());
+                Assert.assertNotNull("The public room trigger must remain visible", trigger);
+                Assert.assertTrue(trigger.getRules().stream().anyMatch(rule -> rule.contains("Temple of Dumathoin")));
+            }
             return true;
         }
     }

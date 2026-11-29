@@ -115,6 +115,13 @@ public class GameView implements Serializable {
                 // Stack Ability
                 MageObject object = game.getObject(stackObject.getSourceId());
                 Card card = game.getCard(stackObject.getSourceId());
+                if (object == null && card == null) {
+                    // Venturing again can remove a public dungeon while a room trigger is pending.
+                    MageObject previousSource = game.getLastKnownInformation(stackObject.getSourceId(), Zone.COMMAND);
+                    if (previousSource instanceof Dungeon) {
+                        object = previousSource;
+                    }
+                }
                 if (card == null && (object instanceof PermanentCard)) {
                     card = ((PermanentCard) object).getCard();
                 }
