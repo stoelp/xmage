@@ -77,7 +77,9 @@ public class Modes extends LinkedHashMap<UUID, Mode> implements Copyable<Modes> 
         for (Map.Entry<UUID, Mode> entry : modes.selectedDuplicateModes.entrySet()) {
             selectedDuplicateModes.put(entry.getKey(), entry.getValue().copy());
         }
-        selectedDuplicateToOriginalModeRefs.putAll(modes.selectedDuplicateToOriginalModeRefs);
+        if (!modes.selectedDuplicateToOriginalModeRefs.isEmpty()) {
+            selectedDuplicateToOriginalModeRefs.putAll(modes.selectedDuplicateToOriginalModeRefs);
+        }
 
         this.minModes = modes.minModes;
         this.maxModes = modes.maxModes;
@@ -97,8 +99,9 @@ public class Modes extends LinkedHashMap<UUID, Mode> implements Copyable<Modes> 
         this.chooseInsteadOfRandomCondition = modes.chooseInsteadOfRandomCondition;
 
         // current mode must be "copied" at the end
-        this.selectedModes.addAll(modes.getSelectedModes()); // TODO: bugged - can lost multi selects here?
-        if (modes.getSelectedModes().isEmpty()) {
+        List<UUID> sortedSelection = modes.getSelectedModes();
+        this.selectedModes.addAll(sortedSelection); // TODO: bugged - can lost multi selects here?
+        if (sortedSelection.isEmpty()) {
             this.currentMode = values().iterator().next();
         } else {
             this.currentMode = get(modes.getMode().getId()); // TODO: bugged - can lost multi selects here?

@@ -35,6 +35,8 @@ public class ManaOptions extends LinkedHashSet<Mana> {
     }
 
     protected ManaOptions(final ManaOptions options) {
+        // Cost copies usually contain one option; avoid a default-sized table for each.
+        super((int) Math.min(Integer.MAX_VALUE, options.size() * 4L / 3 + 1));
         for (Mana mana : options) {
             this.add(mana.copy());
         }
