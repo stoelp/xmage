@@ -1,5 +1,36 @@
 # XMage — Magic, Another Game Engine
 
+## About this fork
+
+This fork of [upstream XMage](https://github.com/magefree/mage) provides the headless
+rules engine used by [`mtg-ai`](https://github.com/stoelp/mtg-ai). It adds the optional
+[`Mage.AI`](Mage.AI/) module for self-play and search without an XMage server or GUI,
+along with rules fixes and state-copy optimizations used by the adapter. Python
+training and its configuration live in `mtg-ai`, not here. See [LICENSE.txt](LICENSE.txt).
+
+### Build and verify the headless engine
+
+Use this fork's `master` branch, JDK 21, and Maven. From the `xmage` repository root:
+
+```sh
+mvn -Pheadless-ai -pl Mage.AI -am -DskipTests install
+mvn -pl Mage -Dtest=WatcherSearchCopyTest,CopyOnReadMapTest,AbilityCopyTest test
+```
+
+Then, from the `mtg-ai` repository root, follow its [setup instructions](https://github.com/stoelp/mtg-ai#setup)
+and run `xmage build-engine`. With sibling checkouts named `xmage` and `mtg-ai`, no
+path configuration is needed. Otherwise, set `MTG_AI_XMAGE_DIR` to the `xmage`
+checkout before building or running from `mtg-ai`.
+
+Report headless engine and adapter issues [in this fork](https://github.com/stoelp/xmage/issues),
+and Python training issues [in `mtg-ai`](https://github.com/stoelp/mtg-ai/issues). For
+bugs that also reproduce in official XMage, use the [upstream issue tracker](https://github.com/magefree/mage/issues).
+
+## Upstream XMage
+
+The badges and documentation below refer to the official XMage project and releases,
+not the headless adapter.
+
 [![Build Status](https://github.com/magefree/mage/actions/workflows/maven.yml/badge.svg)](https://github.com/magefree/mage/actions/workflows/maven.yml)
 [![Latest release](https://img.shields.io/github/v/release/magefree/mage)](https://github.com/magefree/mage/releases/)
 [![Commits since latest release](https://img.shields.io/github/commits-since/magefree/mage/latest)](https://github.com/magefree/mage/commits/)
@@ -26,7 +57,7 @@ Official public server with released version:
 Other servers and status:
 * https://xmage.today/servers/ (temporarily out of service)
 
-## Features
+### Features
 
 * The most tested open-source rules enforcement engine: ~9000 unit tests, ~80% coverage;
 * Cross-platform support: Windows, Linux, MacOS;
@@ -39,11 +70,11 @@ Other servers and status:
 * Supports dozens of formats and game modes like Commander, Oathbreaker, Cube, Tiny Leaders, Super Standard, Historic Standard and more;
 * Single matches or tournaments supported (elimination or swiss type handling), which can be played with up to 16 players;
 
-## Bug report / feature request
+### Bug report / feature request
 
 The best way to report bug or feature request is [github's issues page](https://github.com/magefree/mage/issues).
 
-## Installation / running
+### Installation / running
 
 * Download files and follow install instructions on https://xmage.today/
 * You need to have [Java version 8 or later](https://java.com/) to run launcher;
@@ -52,7 +83,7 @@ The best way to report bug or feature request is [github's issues page](https://
 
 [Wiki page](https://github.com/magefree/mage/wiki) contains detailed information about private or public server setup, developer onboarding and other useful things
 
-## Troubleshooting / FAQ
+### Troubleshooting / FAQ
 
 Github issues page contain [popular problems and fixes](https://github.com/magefree/mage/issues?q=is%3Aissue+label%3AFAQ+):
 * [Any: program freezes on startup (white/blue/black screen)](https://github.com/magefree/mage/issues/4461#issuecomment-361108597);
@@ -67,14 +98,14 @@ Github issues page contain [popular problems and fixes](https://github.com/magef
 * [Linux: run on non-standard OS or hardware like Raspberry Pi](https://github.com/magefree/mage/issues/11611#issuecomment-1879385151);
 * [Linux: ugly GUI and drawing artifacts](https://github.com/magefree/mage/issues/11611#issuecomment-1879396921);
 
-## Performance tweaks
+### Performance tweaks
 
 The main way to increase performance or fix micro-freezes -- increase max memory usage by special java flag:
 1. Run launcher -> Settings -> Java tab -> Client java options text field;
 2. Add or change existing flag to ` -Xmx3000m` or another value based on your free memory stats (recommended settings: 2000m for 1080p desktop, 3000m for 4k desktop). It's useless to give 5+ GB memory;
 3. If you play many AI games then it's recommended to change Server java options with same value too;
 
-## Development
+### Development
 
 Full project documentation and instructions for developers can be found in [wiki pages](https://github.com/magefree/mage/wiki/).
 
@@ -83,17 +114,5 @@ First steps for XMage's developers:
 * [Development Testing Tools](https://github.com/magefree/mage/wiki/Development-Testing-Tools)
 * [Development Workflow](https://github.com/magefree/mage/wiki/Development-Workflow)
 * [Development HOWTO Guides](https://github.com/magefree/mage/wiki/Development-HOWTO-Guides)
-
-### Headless AI adapter
-
-`Mage.AI` runs the headless XMage engine used by `mtg-ai`, without a server or GUI.
-Build the optional module and its dependencies with JDK 21:
-
-```sh
-mvn -Pheadless-ai -pl Mage.AI -am -DskipTests install
-```
-
-In the `mtg-ai` checkout, run `xmage build-engine`. If the repositories are not
-siblings, set `MTG_AI_XMAGE_DIR` to this checkout before building or running.
 
 [Torch icons created by Freepik - Flaticon](https://www.flaticon.com/free-icons/torch)
