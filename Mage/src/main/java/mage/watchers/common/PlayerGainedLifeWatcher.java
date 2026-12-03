@@ -9,12 +9,14 @@ import mage.constants.WatcherScope;
 import mage.game.Game;
 import mage.game.events.GameEvent;
 import mage.watchers.Watcher;
+import mage.watchers.WatcherEvents;
 
 /**
  * Counts amount of life gained during the current turn by players.
  *
  * @author LevelX2
  */
+@WatcherEvents({GameEvent.EventType.UNTAP_STEP_PRE, GameEvent.EventType.GAINED_LIFE})
 public class PlayerGainedLifeWatcher extends Watcher {
 
     private final Map<UUID, Integer> amountOfLifeGainedThisTurn = new HashMap<>();
