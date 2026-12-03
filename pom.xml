@@ -251,6 +251,15 @@
         <module>Mage.Reports</module>
     </modules>
 
+    <profiles>
+        <profile>
+            <id>headless-ai</id>
+            <modules>
+                <module>Mage.AI</module>
+            </modules>
+        </profile>
+    </profiles>
+
     <repositories>
         <repository>
             <id>jboss-public-repository</id>

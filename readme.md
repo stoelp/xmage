@@ -84,4 +84,16 @@ First steps for XMage's developers:
 * [Development Workflow](https://github.com/magefree/mage/wiki/Development-Workflow)
 * [Development HOWTO Guides](https://github.com/magefree/mage/wiki/Development-HOWTO-Guides)
 
+### Headless AI adapter
+
+`Mage.AI` runs the headless XMage engine used by `mtg-ai`, without a server or GUI.
+Build the optional module and its dependencies with JDK 21:
+
+```sh
+mvn -Pheadless-ai -pl Mage.AI -am -DskipTests install
+```
+
+In the `mtg-ai` checkout, run `xmage build-engine`. If the repositories are not
+siblings, set `MTG_AI_XMAGE_DIR` to this checkout before building or running.
+
 [Torch icons created by Freepik - Flaticon](https://www.flaticon.com/free-icons/torch)

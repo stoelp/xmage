@@ -35,6 +35,11 @@ public final class PreparedSpellCopy extends CardImpl {
         return new PreparedSpellCopy(this);
     }
 
+    /** ID of the source permanent, even before it enters the battlefield. */
+    public UUID getPreparedPermanentId() {
+        return preparedPermanentId;
+    }
+
     /**
      * Prepared permanent of this copy or null. The permanent must keep the prepared designation that created
      * this copy (a permanent after leaving and returning to the battlefield is a new object with a new copy).
