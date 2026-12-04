@@ -26,6 +26,13 @@ Report headless engine and adapter issues [in this fork](https://github.com/stoe
 and Python training issues [in `mtg-ai`](https://github.com/stoelp/mtg-ai/issues). For
 bugs that also reproduce in official XMage, use the [upstream issue tracker](https://github.com/magefree/mage/issues).
 
+### Direct lobby bot
+
+[`LobbyBot`](Mage.AI/src/bot/java/mtg/ai/LobbyBot.java) is a headless client for a
+normal XMage server. It takes decisions from `mtg-ai` over stdin/stdout rather than
+using a separate network proxy. After `xmage build-engine`, run `xmage build-lobby-bot`
+from `mtg-ai` to compile it separately from the training engine.
+
 ## Upstream XMage
 
 The badges and documentation below refer to the official XMage project and releases,
