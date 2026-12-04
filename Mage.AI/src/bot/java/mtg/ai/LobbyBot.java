@@ -109,7 +109,14 @@ public final class LobbyBot implements MageClient {
         return switch (action) {
             case "createTable" -> {
                 if (tableId != null) throw new IllegalStateException("Bot already created its table");
-                MatchOptions options = new MatchOptions(args.get("name").getAsString(), "Two Player Duel", false);
+                String gameType = text(args, "gameType", "Two Player Duel");
+                if (!gameType.equals("Two Player Duel") && !gameType.equals("Checkpoint Search Duel")) {
+                    throw new IllegalArgumentException("Unsupported bot game type: " + gameType);
+                }
+                if (session.getGameTypes().stream().noneMatch(type -> type.getName().equals(gameType))) {
+                    throw new IllegalStateException("XMage server does not advertise " + gameType + "; check its game plugins");
+                }
+                MatchOptions options = new MatchOptions(args.get("name").getAsString(), gameType, false);
                 options.setDeckType(args.get("deckType").getAsString());
                 options.getPlayerTypes().addAll(List.of(PlayerType.HUMAN, PlayerType.HUMAN));
                 options.setWinsNeeded(1);

@@ -33,6 +33,10 @@ normal XMage server. It takes decisions from `mtg-ai` over stdin/stdout rather t
 using a separate network proxy. After `xmage build-engine`, run `xmage build-lobby-bot`
 from `mtg-ai` to compile it separately from the training engine.
 
+Optional server-side priority ISMCTS uses the `Checkpoint Search Duel` game
+plugin. Build it with `xmage build-lobby-search` and install it on a private,
+local practice server as described in [mtg-ai](https://github.com/stoelp/mtg-ai#build-lobby-search).
+
 ## Upstream XMage
 
 The badges and documentation below refer to the official XMage project and releases,
