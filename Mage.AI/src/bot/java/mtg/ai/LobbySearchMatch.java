@@ -4,6 +4,7 @@ import mage.abilities.Ability;
 import mage.cards.Cards;
 import mage.game.Game;
 import mage.game.GameException;
+import mage.game.TwoPlayerDuel;
 import mage.game.TwoPlayerDuelType;
 import mage.game.events.PlayerQueryEvent;
 import mage.game.match.MatchImpl;
@@ -12,7 +13,9 @@ import mage.game.match.MatchPlayer;
 import mage.player.human.HumanPlayer;
 import mage.player.human.PlayerResponse;
 
+import java.io.IOException;
 import java.io.Serializable;
+import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.List;
@@ -21,6 +24,8 @@ import java.util.Map;
 /** Opt-in unrated, local practice game type. Only the configured bot seat searches. */
 public final class LobbySearchMatch extends MatchImpl {
     public static final String NAME = "Checkpoint Search Duel";
+    public static final String RECORD = "Checkpoint Recording Duel";
+    public static final String SEARCH_RECORD = "Checkpoint Search Recording Duel";
     private static final String RESULTS = "mtgAiPrioritySearch";
     private static final org.apache.log4j.Logger LOG = org.apache.log4j.Logger.getLogger(LobbySearchMatch.class);
     // Public material evaluation, used on server-side simulation leaves only.
@@ -32,6 +37,16 @@ public final class LobbySearchMatch extends MatchImpl {
             sideboardingAllowed = false;
         }
         @Override public Type copy() { return new Type(); }
+    }
+
+    public static final class RecordingType extends TwoPlayerDuelType {
+        public RecordingType() { name = RECORD; sideboardingAllowed = false; }
+        @Override public RecordingType copy() { return new RecordingType(); }
+    }
+
+    public static final class SearchRecordingType extends TwoPlayerDuelType {
+        public SearchRecordingType() { name = SEARCH_RECORD; sideboardingAllowed = false; }
+        @Override public SearchRecordingType copy() { return new SearchRecordingType(); }
     }
 
     private record Settings(String username, int nodes, int depth, int millis, int samples, int workers, int batch)
@@ -56,6 +71,7 @@ public final class LobbySearchMatch extends MatchImpl {
     }
 
     private final Settings settings = Settings.load();
+    private LobbyHumanRecorder recorder;
 
     public LobbySearchMatch(MatchOptions options) {
         super(options);
@@ -73,18 +89,49 @@ public final class LobbySearchMatch extends MatchImpl {
                 || players.stream().anyMatch(seat -> !seat.getPlayer().isHuman())) {
             throw new GameException("Checkpoint search requires two human seats including " + settings.username());
         }
-        var bot = new BotPlayer(source, settings);
-        players.set(botSeat, new MatchPlayer(players.get(botSeat), bot));
-        var game = new SearchDuel(options.getAttackOption(), options.getRange(),
-                options.getMulliganType().getMulligan(options.getFreeMulligans()), 60,
-                options.isCustomStartLifeEnabled() ? options.getCustomStartLife() : 20,
-                options.isCustomStartHandSizeEnabled() ? options.getCustomStartHandSize() : 7);
+        boolean search = !options.getGameType().equals(RECORD);
+        boolean record = !options.getGameType().equals(NAME);
+        BotPlayer bot = search ? new BotPlayer(source, settings) : null;
+        if (bot != null) players.set(botSeat, new MatchPlayer(players.get(botSeat), bot));
+        int humanSeat = 1 - botSeat;
+        Path output = null;
+        if (record) {
+            String user = System.getenv().getOrDefault("MTG_AI_LOBBY_HUMAN_USERNAME", "");
+            String directory = System.getenv().getOrDefault("MTG_AI_LOBBY_HUMAN_RECORDING_DIR", "");
+            if (user.isBlank() || directory.isBlank() || !players.get(humanSeat).getName().equalsIgnoreCase(user)
+                    || !(players.get(humanSeat).getPlayer() instanceof HumanPlayer human)) {
+                throw new GameException("Recording requires the server's explicitly configured human account and recording directory");
+            }
+            output = Path.of(directory);
+            recorder = new LobbyHumanRecorder(human);
+            players.set(humanSeat, new MatchPlayer(players.get(humanSeat), recorder));
+        }
+        var mulligan = options.getMulliganType().getMulligan(options.getFreeMulligans());
+        int life = options.isCustomStartLifeEnabled() ? options.getCustomStartLife() : 20;
+        int hand = options.isCustomStartHandSizeEnabled() ? options.getCustomStartHandSize() : 7;
+        var game = search ? new SearchDuel(options.getAttackOption(), options.getRange(), mulligan, 60, life, hand)
+                          : new TwoPlayerDuel(options.getAttackOption(), options.getRange(), mulligan, 60, life, hand);
         game.setStartMessage(createGameStartMessage());
         initGame(game);
         // GameController installs its network listener afterwards. Only the
         // bot's own pending priority query gets the whitelisted score DTO.
-        game.addPlayerQueryEventListener(event -> bot.addScores(game, event));
+        if (bot != null) game.addPlayerQueryEventListener(event -> bot.addScores(game, event));
+        if (record) {
+            try {
+                recorder.start(game, getPlayer(recorder.getId()).getDeck(), options.getDeckType(), output);
+            } catch (IOException | RuntimeException ex) {
+                LOG.error("Cannot start human recording", ex);
+                throw new GameException("Cannot start human recording: " + ex.getMessage());
+            }
+            var recording = recorder;
+            game.addPlayerQueryEventListener(event -> recording.observe(game, event));
+        }
         games.add(game);
+    }
+
+    @Override public void endGame() {
+        if (recorder != null && getGame() != null) recorder.finish(getGame());
+        super.endGame();
     }
 
     private static final class BotPlayer extends HumanPlayer {

@@ -110,7 +110,8 @@ public final class LobbyBot implements MageClient {
             case "createTable" -> {
                 if (tableId != null) throw new IllegalStateException("Bot already created its table");
                 String gameType = text(args, "gameType", "Two Player Duel");
-                if (!gameType.equals("Two Player Duel") && !gameType.equals("Checkpoint Search Duel")) {
+                if (!List.of("Two Player Duel", "Checkpoint Search Duel", "Checkpoint Recording Duel",
+                        "Checkpoint Search Recording Duel").contains(gameType)) {
                     throw new IllegalArgumentException("Unsupported bot game type: " + gameType);
                 }
                 if (session.getGameTypes().stream().noneMatch(type -> type.getName().equals(gameType))) {
