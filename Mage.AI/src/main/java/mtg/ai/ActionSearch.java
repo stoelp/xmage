@@ -461,6 +461,41 @@ final class ActionSearch {
         return new PaymentProof(verified,deadEnds);
     }
 
+    /** Only hide an answer if all its completions are dominated by known completions of another answer. */
+    static List<Answer> dominatedPayments(Game game, PlayerQueryEvent event, List<Answer> verified) {
+        return dominatedPayments(game,event,verified,75_000_000L);
+    }
+
+    static List<Answer> dominatedPayments(Game game, PlayerQueryEvent event, List<Answer> verified, long budgetNanos) {
+        var root=root();
+        var actor=event.getPlayerId();
+        if(root==null || !root.kind.equals("priority") || verified.size()<2 || verified.size()>8
+                || !PaymentOptions.boundedSpecialPaymentResources(game,actor)) return List.of();
+        var type=event.getQueryType();
+        if(type!=PlayerQueryEvent.QueryType.PLAY_MANA && (type!=PlayerQueryEvent.QueryType.CHOOSE_ABILITY
+                || event.getAbilities()==null || event.getAbilities().stream().anyMatch(a ->
+                    !(a instanceof ActivatedAbility mana) || !PaymentResources.ordinaryActivation(mana,game)))) return List.of();
+        var branch=root.workerCopy();
+        var outcomes=new LinkedHashMap<Answer,List<PaymentResources>>();
+        var complete=new HashSet<Answer>();
+        long deadline=System.nanoTime()+budgetNanos;
+        int remaining=32;
+        for(var choice:verified) {
+            var rows=new ArrayList<PaymentResources>();
+            // Give each root choice its own share so one large subtree cannot starve the rest.
+            int[] share={remaining/(verified.size()-outcomes.size())};
+            int before=share[0];
+            var proof=probeCast(branch,actor,castSignature(event),List.of(choice),null,share,deadline,null,true,0,true,rows);
+            remaining-=before-Math.max(0,share[0]);
+            if(proof==CastProof.VERIFIED) complete.add(choice);
+            outcomes.put(choice,rows);
+        }
+        return verified.stream().filter(choice -> complete.contains(choice) && !outcomes.get(choice).isEmpty()
+            && outcomes.entrySet().stream().anyMatch(other -> !other.getKey().equals(choice)
+                && outcomes.get(choice).stream().allMatch(worse -> other.getValue().stream().anyMatch(better -> better.dominates(worse)))))
+            .toList();
+    }
+
     private static final class PaymentRoute {
         final Answer answer;
         final CastProbeReport report;
@@ -511,6 +546,12 @@ final class ActionSearch {
     private static CastProof probeCast(Root root,UUID actor,String signature,List<Answer> path,
                                      SearchKnowledge.Constraints known,int[] remaining,long deadline,CastProbeReport report,
                                      boolean witness,int greedy,boolean exact) {
+        return probeCast(root,actor,signature,path,known,remaining,deadline,report,witness,greedy,exact,null);
+    }
+
+    private static CastProof probeCast(Root root,UUID actor,String signature,List<Answer> path,
+                                     SearchKnowledge.Constraints known,int[] remaining,long deadline,CastProbeReport report,
+                                     boolean witness,int greedy,boolean exact,List<PaymentResources> resources) {
         if(System.nanoTime()>=deadline) return castProbeUnknown(report,"deadline");
         if(remaining[0]--<=0) return castProbeUnknown(report,"attempt_limit");
         // Multi-part costs (e.g. alternative cost, targets, delve and convoke)
@@ -521,6 +562,7 @@ final class ActionSearch {
         run.castGreedyWitness=greedy;
         run.castPaymentWitness=witness;
         run.exactCastProbe=exact;
+        run.comparePaymentResources=resources!=null;
         run.castPaymentDiagnostics=witness && report!=null && report.failures!=null;
         RUN.set(run);
         Fork next=null;
@@ -537,6 +579,11 @@ final class ActionSearch {
                 return CastProof.DEAD_END;
             }
             if(result.committed) {
+                if(resources!=null) {
+                    var state=PaymentResources.capture(run.replayGame,actor);
+                    if(state==null) return CastProof.UNKNOWN;
+                    resources.add(state);
+                }
                 if(!witness) castProbeUnknown(report,"payable");
                 if(report!=null) report.continuation=List.copyOf(run.castPaymentTrace);
                 return CastProof.VERIFIED;
@@ -548,18 +595,19 @@ final class ActionSearch {
             return report==null?CastProof.UNKNOWN:castProbeUnknown(report,castProbeException(uncertain));
         } finally {RUN.remove();}
         if(next==null) return castProbeUnknown(report,"unknown_no_result");
-        boolean unknown=false;
+        boolean unknown=false, verified=false;
         for(var answer:next.choices) {
             var child=new ArrayList<>(next.trace);child.add(answer);
-            CastProof result=probeCast(root,actor,signature,child,known,remaining,deadline,report,witness,greedy,exact);
-            if(result==CastProof.VERIFIED) return result;
+            CastProof result=probeCast(root,actor,signature,child,known,remaining,deadline,report,witness,greedy,exact,resources);
+            if(result==CastProof.VERIFIED && resources==null) return result;
+            verified|=result==CastProof.VERIFIED;
             // An unsupported branch is not evidence against its siblings.
             // Keep looking within budget but never turn a partial probe into a dead end.
             unknown|=result==CastProof.UNKNOWN;
             if(unknown && (remaining[0]<=0 || System.nanoTime()>=deadline)) return CastProof.UNKNOWN;
         }
         if(next.choices.isEmpty()) return castProbeUnknown(report,"unknown_empty_fork");
-        return unknown?CastProof.UNKNOWN:CastProof.DEAD_END;
+        return unknown?CastProof.UNKNOWN:verified?CastProof.VERIFIED:CastProof.DEAD_END;
     }
 
     private static boolean graveyardManaPayment(Ability ability) {
@@ -1618,6 +1666,8 @@ final class ActionSearch {
                         if(kind.isEmpty()) kind=a.getClass().getName();
                         throw new Cut("cast_probe_activation_"+(outer?"initial_":"nested_")+kind);
                     }
+                    if (run.comparePaymentResources && !outer && run.cursor>run.root.prefix.size()
+                            && !PaymentResources.ordinaryActivation(a,g)) throw new Cut("unsupported_resource_payment");
                     boolean committed=DecisionPlayer.inContext(getId(),a,null,null,"activation",() -> super.activateAbility(a,g));
                     if(outer) throw new CastResult(false,committed); // A failed activation alone is not a proof.
                     return committed;
@@ -1774,6 +1824,7 @@ final class ActionSearch {
         PaymentFork paymentFork;
         boolean castPaymentDiagnostics,castPaymentWitness,exactCastProbe;
         final List<Recorded> castPaymentTrace=new ArrayList<>();
+        boolean comparePaymentResources;
         int castGreedyWitness;
         long driverStartedNanos;
         final SearchKnowledge.Constraints knowledge; boolean sampled;
@@ -2253,6 +2304,12 @@ final class ActionSearch {
             }
             var context=DecisionPlayer.context();
             var type=e.getQueryType();
+            if(comparePaymentResources && type!=PlayerQueryEvent.QueryType.PLAY_MANA
+                    && !(type==PlayerQueryEvent.QueryType.CHOOSE_ABILITY && e.getAbilities()!=null
+                        && e.getAbilities().stream().allMatch(a -> a instanceof ActivatedAbility mana
+                            && PaymentResources.ordinaryActivation(mana,g)))
+                    && !(type==PlayerQueryEvent.QueryType.CHOOSE_CHOICE && activationDepth>1))
+                throw new Cut("unsupported_resource_query");
             boolean publicGraveyardPayment=type==PlayerQueryEvent.QueryType.PICK_TARGET && context!=null
                 && graveyardManaPayment(context.ability()) && context.target() instanceof TargetCardInYourGraveyard
                 && (e.getCards()==null || g.getPlayer(observer).getGraveyard().containsAll(e.getCards()));

@@ -896,6 +896,12 @@ public final class EngineMain {
                 }
             }
         }
+        List<ActionSearch.Answer> dominated=List.of();
+        if(payment!=null && actor.getId().equals(responder.getId())) {
+            try { dominated=ActionSearch.dominatedPayments(game,event,proof.verified()); }
+            catch(ActionSearch.Cut | RuntimeException uncertain) { /* Leave unproven options available. */ }
+        }
+        if(!dominated.isEmpty()) decision.put("dominatedPaymentActions",dominated.stream().map(ActionSearch.Answer::dto).toList());
         if(!proof.verified().isEmpty()) decision.put("verifiedPaymentActions",proof.verified().stream().map(ActionSearch.Answer::dto).toList());
         if(!proof.deadEnds().isEmpty()) decision.put("deadEndPaymentActions",proof.deadEnds().stream().map(ActionSearch.Answer::dto).toList());
         if(paymentOptions!=null && poolOnly && paymentTypes.isEmpty() && actor.getId().equals(responder.getId()))
@@ -905,14 +911,14 @@ public final class EngineMain {
         if(searchable && deferActionSearch) {
             searchRequests.put(id,gate);
             decision.put("actionSearch",map("deferred",true,"supported",false,"evaluatedNodes",0));
-        } else if(searchable) decision.put("actionSearch",search(event,slot,id,paymentSearchActions(event,null,proof),actionSearchWorkers));
+        } else if(searchable) decision.put("actionSearch",search(event,slot,id,paymentSearchActions(event,null,proof,dominated),actionSearchWorkers));
         pending.put(slot,new Pending(id,rev,event,responder,paymentOptions,ActionSearch.root()));
         emit(map("type","event","slot",slot,"method",method,"objectId",game.getId(),"data",data));
         if(searchable && deferActionSearch) {
             try {
                 SearchRequest request=gate.join();
                 if(request!=null) {
-                    var actions=paymentSearchActions(event,request.actions(),proof);
+                    var actions=paymentSearchActions(event,request.actions(),proof,dominated);
                     try {emit(map("type","result","requestId",request.requestId(),"ok",true,"data",search(event,slot,id,actions,request.workers())));}
                     catch(RuntimeException ex) {emit(commandFailure(request.requestId(),ex));}
                 }
@@ -920,11 +926,11 @@ public final class EngineMain {
         }
     }
     private List<ActionSearch.Answer> paymentSearchActions(PlayerQueryEvent event,List<ActionSearch.Answer> actions,
-                                                            ActionSearch.PaymentProof proof) {
+                                                            ActionSearch.PaymentProof proof,List<ActionSearch.Answer> dominated) {
         // Deferred clients supply the actual offered menu, after observation and loop guards.
         if(actions!=null || proof.verified().isEmpty() && proof.deadEnds().isEmpty()) return actions;
         actions=ActionSearch.menu(game,event);
-        var filtered=actions.stream().filter(a -> !proof.deadEnds().contains(a)).toList();
+        var filtered=actions.stream().filter(a -> !proof.deadEnds().contains(a) && !dominated.contains(a)).toList();
         if(event.getQueryType()==PlayerQueryEvent.QueryType.PLAY_MANA) {
             var cancel=new ActionSearch.Answer("sendPlayerBoolean",false);
             var routes=filtered.stream().filter(a -> !a.equals(cancel)).toList();
