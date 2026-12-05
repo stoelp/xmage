@@ -121,6 +121,7 @@ public final class LobbyBot implements MageClient {
                 options.setDeckType(args.get("deckType").getAsString());
                 options.getPlayerTypes().addAll(List.of(PlayerType.HUMAN, PlayerType.HUMAN));
                 options.setWinsNeeded(1);
+                options.setQuitRatio(100); // Practice duels should not exclude players for prior disconnects.
                 options.setSpectatorsAllowed(false);
                 TableView table = session.createTable(session.getMainRoomId(), options);
                 require(table != null, "Cannot create duel table");
