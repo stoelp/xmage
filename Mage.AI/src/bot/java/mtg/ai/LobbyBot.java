@@ -155,6 +155,17 @@ public final class LobbyBot implements MageClient {
                     .map(table -> Map.of("tableId", table.getTableId(), "tableState", table.getTableState())).toList();
             case "startMatch" -> require(session.startMatch(session.getMainRoomId(), ownTable(args)), "Cannot start match");
             case "removeTable" -> require(session.removeTable(session.getMainRoomId(), ownTable(args)), "Cannot remove bot table");
+            case "finishNativeGame" -> {
+                synchronized (this) {
+                    ownTable(args);
+                    ownGame(args);
+                    if (!nativeDecisions) throw new IllegalStateException("Not a native lobby game");
+                    tableId = null;
+                    gameId = null;
+                    nativeDecisions = false;
+                }
+                yield null;
+            }
             case "joinGame" -> {
                 nativeDecisions = args.has("nativeDecisions") && args.get("nativeDecisions").getAsBoolean();
                 yield require(session.joinGame(ownGame(args)), "Cannot open bot game");
