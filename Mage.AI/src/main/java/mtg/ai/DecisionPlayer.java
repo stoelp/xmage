@@ -9,10 +9,11 @@ import mage.cards.*;
 import mage.constants.*;
 import mage.game.Game;
 import mage.player.human.HumanPlayer;
+import mage.player.human.PlayerResponse;
 import mage.target.*;
 
 /** Uses HumanPlayer's complete decision/payment implementation without networking. */
-final class DecisionPlayer extends HumanPlayer {
+class DecisionPlayer extends HumanPlayer {
     record Context(UUID playerId, Ability ability, Target target, ManaCost unpaid, String purpose) implements Serializable {}
     private static final ThreadLocal<Deque<Context>> CONTEXT = ThreadLocal.withInitial(ArrayDeque::new);
     private static final ThreadLocal<UUID> BLOCKER = new ThreadLocal<>();
@@ -44,6 +45,13 @@ final class DecisionPlayer extends HumanPlayer {
     }
     DecisionPlayer(String name) {
         super(name, RangeOfInfluence.ALL, 2);
+        configureDecisions();
+    }
+    protected DecisionPlayer(HumanPlayer source, PlayerResponse response) {
+        super(source, response);
+        configureDecisions();
+    }
+    private void configureDecisions() {
         var settings = mage.players.net.UserData.getDefaultUserDataView();
         settings.setManaPoolAutomatic(false);
         settings.setManaPoolAutomaticRestricted(false);
@@ -119,6 +127,14 @@ final class DecisionPlayer extends HumanPlayer {
             var zone = g.getState().getZone(id);
             return object != null && zone != null && !getUseableManaAbilities(object, zone, g).isEmpty();
         });
+    }
+    record PaymentMenu(Set<UUID> sources, List<String> types, boolean poolOnly) {}
+    PaymentMenu paymentMenu(Ability ability, ManaCost unpaid, Game game) {
+        var sources = paymentSourceIds(ability, game);
+        var types = PaymentOptions.poolTypes(game, getId(), ability, unpaid);
+        boolean poolOnly = sources.isEmpty() && game.getState().getSpecialActions().getControlledBy(getId(), true).isEmpty();
+        if (poolOnly) types = PaymentOptions.completablePoolTypes(game, getId(), ability, unpaid, types);
+        return new PaymentMenu(sources, types, poolOnly);
     }
     @Override public boolean playMana(Ability a,ManaCost unpaid,String text,Game g) {
         return within(a,null,unpaid,"mana_payment", () -> super.playMana(a,unpaid,text,g));

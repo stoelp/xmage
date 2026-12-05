@@ -731,13 +731,11 @@ public final class EngineMain {
         boolean poolOnly=false;
         List<String> paymentTypes=List.of();
         if(method.equals("GAME_PLAY_MANA") && context!=null && context.ability()!=null && context.unpaid()!=null
-                && actor instanceof DecisionPlayer) {
-            var sources=((DecisionPlayer)actor).paymentSourceIds(context.ability(),game);
-            var types=PaymentOptions.poolTypes(game,actor.getId(),context.ability(),context.unpaid());
-            poolOnly=sources.isEmpty() && game.getState().getSpecialActions().getControlledBy(actor.getId(),true).isEmpty();
-            if(poolOnly) types=PaymentOptions.completablePoolTypes(game,actor.getId(),context.ability(),context.unpaid(),types);
-            paymentTypes=types;
-            paymentOptions=map("sourceIds",sources,"poolTypes",types,"playerId",actor.getId(),"provenance","engine");
+                && actor instanceof DecisionPlayer player) {
+            var menu=player.paymentMenu(context.ability(),context.unpaid(),game);
+            poolOnly=menu.poolOnly();
+            paymentTypes=menu.types();
+            paymentOptions=map("sourceIds",menu.sources(),"poolTypes",paymentTypes,"playerId",actor.getId(),"provenance","engine");
             decision.put("paymentOptions",paymentOptions);
         }
         data.put("engineDecision",decision);

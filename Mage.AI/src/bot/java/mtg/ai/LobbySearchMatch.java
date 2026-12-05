@@ -1,7 +1,7 @@
 package mtg.ai;
 
-import mage.abilities.Ability;
-import mage.cards.Cards;
+import com.google.gson.Gson;
+import mage.abilities.SpellAbility;
 import mage.game.Game;
 import mage.game.GameException;
 import mage.game.TwoPlayerDuel;
@@ -27,6 +27,8 @@ public final class LobbySearchMatch extends MatchImpl {
     public static final String RECORD = "Checkpoint Recording Duel";
     public static final String SEARCH_RECORD = "Checkpoint Search Recording Duel";
     private static final String RESULTS = "mtgAiPrioritySearch";
+    private static final String PAYMENT = "mtgAiNativePayment";
+    private static final Gson JSON = new Gson();
     private static final org.apache.log4j.Logger LOG = org.apache.log4j.Logger.getLogger(LobbySearchMatch.class);
     // Public material evaluation, used on server-side simulation leaves only.
     private static final double[] LEAF_WEIGHTS = {0, .85, .45, .05, .40, .12, 2.8, .90, .45, .18, -.03, .04};
@@ -115,7 +117,7 @@ public final class LobbySearchMatch extends MatchImpl {
         initGame(game);
         // GameController installs its network listener afterwards. Only the
         // bot's own pending priority query gets the whitelisted score DTO.
-        if (search) game.addPlayerQueryEventListener(event -> bot.addScores(game, event));
+        game.addPlayerQueryEventListener(event -> bot.observe(game, event));
         if (record) {
             try {
                 recorder.start(game, getPlayer(recorder.getId()).getDeck(), options.getDeckType(), output);
@@ -134,54 +136,68 @@ public final class LobbySearchMatch extends MatchImpl {
         super.endGame();
     }
 
-    private static final class BotPlayer extends HumanPlayer {
+    private static final class BotPlayer extends DecisionPlayer {
         private final Settings settings;
         private final boolean search;
+        private final transient PlayerResponse botResponse;
+        private transient PlayerQueryEvent pending;
         private transient boolean firstPriorityPrompt;
 
         BotPlayer(HumanPlayer source, Settings settings, boolean search) {
-            super(source, new PlayerResponse());
+            this(source, settings, search, new PlayerResponse());
+        }
+
+        private BotPlayer(HumanPlayer source, Settings settings, boolean search, PlayerResponse response) {
+            super(source, response);
+            this.botResponse = response;
             this.settings = settings;
             this.search = search;
         }
 
-        @Override public int announceX(int min, int max, String message, Game game, Ability source, boolean mana) {
-            if (!getId().equals(getTurnControlledBy())) return super.announceX(min, max, message, game, source, mana);
-            int capped = XCostLimits.maximum(getId(), min, max, game, source, mana);
-            return super.announceX(min, capped, message, game, source, mana);
-        }
-
         @Override public boolean priority(Game game) {
-            if (!search || game.isSimulation() || !getId().equals(getTurnControlledBy())) return super.priority(game);
+            if (game.isSimulation() || !getId().equals(getTurnControlledBy())) return super.priority(game);
             ActionSearch.enable(true);
-            firstPriorityPrompt = true;
+            firstPriorityPrompt = search;
             try {
-                return ActionSearch.within(game, "priority", new ReplayFailureCapture.Operation("priority", getId(), null, null),
-                        () -> DecisionPlayer.inContext(getId(), null, null, null, "priority", () -> super.priority(game)));
+                return super.priority(game);
             } finally {
                 firstPriorityPrompt = false;
                 ActionSearch.enable(false);
             }
         }
 
-        @Override public boolean putCardsOnTopOfLibrary(Cards cards, Game game, Ability source, boolean anyOrder) {
-            var seen = SearchKnowledge.visible(game, getId());
-            boolean result = super.putCardsOnTopOfLibrary(cards, game, source, anyOrder);
-            if (result && cards != null && game instanceof SearchDuel duel) {
-                duel.knowledge.rememberTop(game, getId(), cards, seen, anyOrder);
-            }
-            return result;
+        @Override protected void prepareForResponse(Game game) {
+            pending = null;
+            super.prepareForResponse(game);
         }
 
-        void addScores(Game game, PlayerQueryEvent event) {
-            if (!firstPriorityPrompt || !getId().equals(event.getPlayerId())) return;
-            firstPriorityPrompt = false;
+        @Override protected void waitForResponse(Game game) {
+            super.waitForResponse(game);
+            var event = pending;
+            pending = null;
             var root = ActionSearch.root();
-            if (root == null || root.liveGame != game || event.getQueryType() != PlayerQueryEvent.QueryType.SELECT
-                    || !getId().equals(getTurnControlledBy())) return;
+            if (event == null || root == null || root.liveGame != game) return;
+            if (botResponse.getUUID() != null) ActionSearch.record(root, event, "sendPlayerUUID", botResponse.getUUID().toString());
+            else if (botResponse.getBoolean() != null) ActionSearch.record(root, event, "sendPlayerBoolean", botResponse.getBoolean());
+            else if (botResponse.getManaType() != null && getId().equals(botResponse.getManaPlayerId()))
+                ActionSearch.record(root, event, "sendPlayerManaType", botResponse.getManaType().name());
+            else if (botResponse.getInteger() != null) ActionSearch.record(root, event, "sendPlayerInteger", botResponse.getInteger());
+            else if (botResponse.getString() != null) ActionSearch.record(root, event, "sendPlayerString", botResponse.getString());
+        }
+
+        void observe(Game game, PlayerQueryEvent event) {
+            if (!getId().equals(event.getPlayerId()) || !getId().equals(getTurnControlledBy())) return;
+            var root = ActionSearch.root();
+            if (root != null && root.liveGame == game) {
+                pending = event;
+                ActionSearch.rememberQuery(root, event);
+            }
+            if (event.getQueryType() == PlayerQueryEvent.QueryType.PLAY_MANA) attachPayment(game, event);
+            if (!firstPriorityPrompt) return;
+            firstPriorityPrompt = false;
+            if (root == null || root.liveGame != game || event.getQueryType() != PlayerQueryEvent.QueryType.SELECT) return;
             Map<String, Object> result;
             try {
-                ActionSearch.rememberQuery(root, event);
                 SearchModel.WEIGHTS.set(LEAF_WEIGHTS);
                 result = ActionSearch.search(game, event, settings.nodes(), settings.depth(), settings.millis(),
                         settings.samples(), "ismcts", settings.batch(), settings.workers(), null);
@@ -192,6 +208,31 @@ public final class LobbySearchMatch extends MatchImpl {
                 SearchModel.WEIGHTS.remove();
             }
             event.getOptions().put(RESULTS, scoreView(result));
+        }
+
+        private void attachPayment(Game game, PlayerQueryEvent event) {
+            var payment = DecisionPlayer.paymentContext(getId());
+            if (payment == null || event.getOptions() == null) return;
+            var ability = payment.ability();
+            var unpaid = payment.unpaid();
+            var menu = paymentMenu(ability, unpaid, game);
+            var decision = EngineMain.map("provenance", "engine", "actorId", getId(), "observerId", getId(),
+                    "purpose", "mana_payment", "paymentRemaining", unpaid.getUnpaid().getText(),
+                    "source", EngineMain.map("sourceId", ability.getSourceId(), "abilityType", ability.getAbilityType()),
+                    "paymentOptions", EngineMain.map("provenance", "engine", "sourceIds", menu.sources(),
+                            "poolTypes", menu.types(), "playerId", getId()));
+            var spell = ability instanceof SpellAbility ? game.getStack().getSpell(ability.getSourceId()) : null;
+            if ((spell != null && !spell.isResolving()) || ActionSearch.manaCostActivation(ability)) {
+                var proof = menu.poolOnly()
+                        ? new ActionSearch.PaymentProof(PaymentOptions.verifiedPoolTypes(game, getId(), ability, unpaid,
+                            menu.types(), null).stream().map(t -> new ActionSearch.Answer("sendPlayerManaType", t)).toList(), List.of())
+                        : ActionSearch.paymentProof(game, event, ActionSearch.menu(game, event).stream()
+                            .filter(a -> !a.equals(new ActionSearch.Answer("sendPlayerBoolean", false))).toList(), null, true);
+                if (!proof.verified().isEmpty()) decision.put("verifiedPaymentActions", proof.verified().stream().map(ActionSearch.Answer::dto).toList());
+                if (!proof.deadEnds().isEmpty()) decision.put("deadEndPaymentActions", proof.deadEnds().stream().map(ActionSearch.Answer::dto).toList());
+                if (proof.planned() != null) decision.put("plannedPayment", proof.planned().dto());
+            }
+            event.getOptions().put(PAYMENT, JSON.toJson(decision));
         }
     }
 
