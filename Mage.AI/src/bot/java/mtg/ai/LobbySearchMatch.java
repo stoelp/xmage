@@ -91,8 +91,8 @@ public final class LobbySearchMatch extends MatchImpl {
         }
         boolean search = !options.getGameType().equals(RECORD);
         boolean record = !options.getGameType().equals(NAME);
-        BotPlayer bot = search ? new BotPlayer(source, settings) : null;
-        if (bot != null) players.set(botSeat, new MatchPlayer(players.get(botSeat), bot));
+        BotPlayer bot = new BotPlayer(source, settings, search);
+        players.set(botSeat, new MatchPlayer(players.get(botSeat), bot));
         int humanSeat = 1 - botSeat;
         Path output = null;
         if (record) {
@@ -115,7 +115,7 @@ public final class LobbySearchMatch extends MatchImpl {
         initGame(game);
         // GameController installs its network listener afterwards. Only the
         // bot's own pending priority query gets the whitelisted score DTO.
-        if (bot != null) game.addPlayerQueryEventListener(event -> bot.addScores(game, event));
+        if (search) game.addPlayerQueryEventListener(event -> bot.addScores(game, event));
         if (record) {
             try {
                 recorder.start(game, getPlayer(recorder.getId()).getDeck(), options.getDeckType(), output);
@@ -136,15 +136,23 @@ public final class LobbySearchMatch extends MatchImpl {
 
     private static final class BotPlayer extends HumanPlayer {
         private final Settings settings;
+        private final boolean search;
         private transient boolean firstPriorityPrompt;
 
-        BotPlayer(HumanPlayer source, Settings settings) {
+        BotPlayer(HumanPlayer source, Settings settings, boolean search) {
             super(source, new PlayerResponse());
             this.settings = settings;
+            this.search = search;
+        }
+
+        @Override public int announceX(int min, int max, String message, Game game, Ability source, boolean mana) {
+            if (!getId().equals(getTurnControlledBy())) return super.announceX(min, max, message, game, source, mana);
+            int capped = XCostLimits.maximum(getId(), min, max, game, source, mana);
+            return super.announceX(min, capped, message, game, source, mana);
         }
 
         @Override public boolean priority(Game game) {
-            if (game.isSimulation() || !getId().equals(getTurnControlledBy())) return super.priority(game);
+            if (!search || game.isSimulation() || !getId().equals(getTurnControlledBy())) return super.priority(game);
             ActionSearch.enable(true);
             firstPriorityPrompt = true;
             try {
