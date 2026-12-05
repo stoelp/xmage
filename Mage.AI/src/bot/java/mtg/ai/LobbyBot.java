@@ -29,12 +29,20 @@ import java.util.Comparator;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.ScheduledExecutorService;
+import java.util.concurrent.TimeUnit;
 
 /** Headless XMage client: one bot account and one ordinary lobby duel over stdio. */
 public final class LobbyBot implements MageClient {
     private static final Gson JSON = new Gson();
     private final PrintStream wire;
     private final SessionImpl session = new SessionImpl(this);
+    private final ScheduledExecutorService keepalive = Executors.newSingleThreadScheduledExecutor(task -> {
+        var thread = new Thread(task, "XMage lobby keepalive");
+        thread.setDaemon(true);
+        return thread;
+    });
     private final MageVersion version = new MageVersion(LobbyBot.class);
     private volatile UUID tableId;
     private volatile UUID gameId;
@@ -76,8 +84,13 @@ public final class LobbyBot implements MageClient {
                 }
             }
         } finally {
-            session.connectStop(false, false);
+            disconnect();
         }
+    }
+
+    private void disconnect() {
+        keepalive.shutdownNow();
+        session.connectStop(false, false);
     }
 
     private Object execute(String action, JsonObject args) throws Exception {
@@ -100,10 +113,13 @@ public final class LobbyBot implements MageClient {
             connection.setUserData(UserData.getDefaultUserDataView());
             require(session.connectStart(connection), "XMage login failed");
             username = connection.getUsername();
+            // Native decisions bypass XMage RPCs. Keep the lobby seat alive even
+            // when the bot is thinking or waiting on the other player.
+            keepalive.scheduleWithFixedDelay(session::ping, 0, 20, TimeUnit.SECONDS);
             return null;
         }
         if (action.equals("disconnect")) {
-            session.connectStop(false, false);
+            disconnect();
             return null;
         }
         if (username == null || !session.isConnected()) throw new IllegalStateException("XMage session is not connected");
