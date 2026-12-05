@@ -40,12 +40,17 @@ public final class EngineMain {
     }
     private final String sessionId;
     private final SearchPolicyBridge.Cache sharedPolicyCache;
+    private final java.util.function.Consumer<Map<String,Object>> output;
     private EngineMain(String sessionId,SearchPolicyBridge.Cache sharedPolicyCache) {
-        this.sessionId=sessionId;this.sharedPolicyCache=sharedPolicyCache;
+        this(sessionId,sharedPolicyCache,EngineMain::send);
+    }
+    private EngineMain(String sessionId,SearchPolicyBridge.Cache sharedPolicyCache,
+                       java.util.function.Consumer<Map<String,Object>> output) {
+        this.sessionId=sessionId;this.sharedPolicyCache=sharedPolicyCache;this.output=output;
     }
     private void emit(Map<String,Object> frame) {
         if(sessionId!=null) frame.put("sessionId",sessionId);
-        send(frame);
+        output.accept(frame);
     }
     private final AtomicLong revision = new AtomicLong();
     private final Map<Integer,Pending> pending = new ConcurrentHashMap<>();
@@ -229,7 +234,7 @@ public final class EngineMain {
         if(game!=null) owned.addAll(game.getPlayers().values());
         for(Player player:owned) if(player instanceof BoundedMctsPlayer mcts) mcts.close();
     }
-    private void start(JsonObject config,String requestId) throws Exception {
+    private void configure(JsonObject config) {
         logCastProbes=config.has("recordingVerbosity") && config.get("recordingVerbosity").getAsString().equals("full");
         deferActionSearch=config.has("deferActionSearch") && config.get("deferActionSearch").getAsBoolean();
         externalSearchLeaves=config.has("externalSearchLeaves") && config.get("externalSearchLeaves").getAsBoolean();
@@ -325,6 +330,13 @@ public final class EngineMain {
         if(actionSearchNodes<0 || actionSearchNodes>1024 || actionSearchDepth<1 || actionSearchDepth>8 || actionSearchMs<1 || actionSearchMs>10000
                 || actionSearchSamples<1 || actionSearchSamples>8)
             throw new IllegalArgumentException("Invalid action search limits: nodes 0..1024, depth 1..8, time 1..10000 ms, samples 1..8");
+        // Without stable snapshot IDs, never reuse predictions across games or slots.
+        if(binaryPolicy && frozenModelIds==null)
+            throw new IllegalArgumentException("Binary policy transport requires frozen model IDs");
+        policyBridge=frozenModelIds==null?new SearchPolicyBridge(this::emit)
+            :new SearchPolicyBridge(this::emit,sharedPolicyCache,frozenModelIds,binaryPolicy);
+    }
+    private void start(JsonObject config,String requestId) throws Exception {
         int opponentNodes=config.has("opponentSearchNodes")?config.get("opponentSearchNodes").getAsInt():0;
         int opponentMs=config.has("opponentSearchMs")?config.get("opponentSearchMs").getAsInt():250;
         if(opponentNodes<0 || opponentNodes>1024 || opponentMs<1 || opponentMs>2000)
@@ -332,11 +344,7 @@ public final class EngineMain {
         if (worker!=null && worker.isAlive()) worker.join(1000);
         if (worker!=null && worker.isAlive()) throw new IllegalStateException("A game is already running");
         closeOpponents();
-        // Without stable snapshot IDs, never reuse predictions across games or slots.
-        if(binaryPolicy && frozenModelIds==null)
-            throw new IllegalArgumentException("Binary policy transport requires frozen model IDs");
-        policyBridge=frozenModelIds==null?new SearchPolicyBridge(this::emit)
-            :new SearchPolicyBridge(this::emit,sharedPolicyCache,frozenModelIds,binaryPolicy);
+        configure(config);
         pending.clear(); players.clear(); registeredLands.clear(); registeredCreatureTypes.clear(); revision.set(0);
         game=new SearchDuel(MultiplayerAttackOption.LEFT,RangeOfInfluence.ONE,
             OPENING_MULLIGAN==null?new LondonMulligan(0):new SearchLondonMulligan(),60,20,7);
@@ -374,12 +382,7 @@ public final class EngineMain {
                 default: throw new IllegalArgumentException("Unsupported constructed format");
             }
             if(!validator.validate(deck)) throw new IllegalArgumentException("Invalid "+config.get("deckType")+" deck for "+name+": "+validator.getErrorsListSorted());
-            registeredLands.put(p.getId(),registeredLandProfile(deck));
-            var types=new TreeMap<String,Integer>();
-            for(Card card:deck.getCards()) if(card.getCardTypeForDeckbuilding().contains(CardType.CREATURE))
-                for(var type:card.getSubtype()) if(type.getSubTypeSet()==mage.constants.SubTypeSet.CreatureType)
-                    types.merge(type.toString(),1,Integer::sum);
-            registeredCreatureTypes.put(p.getId(),types);
+            registerDeck(p,deck);
             game.loadCards(deck.getCards(),p.getId()); game.loadCards(deck.getSideboard(),p.getId());
             game.addPlayer(p,deck); match.addPlayer(p,deck); players.put(slot,p);
         }
@@ -428,6 +431,67 @@ public final class EngineMain {
         },"GAME direct-engine");
         worker.start();
     }
+    private void registerDeck(Player player, Deck deck) {
+        registeredLands.put(player.getId(),registeredLandProfile(deck));
+        var types=new TreeMap<String,Integer>();
+        for(Card card:deck.getCards()) if(card.getCardTypeForDeckbuilding().contains(CardType.CREATURE))
+            for(var type:card.getSubtype()) if(type.getSubTypeSet()==mage.constants.SubTypeSet.CreatureType)
+                types.merge(type.toString(),1,Integer::sum);
+        registeredCreatureTypes.put(player.getId(),types);
+    }
+
+    static EngineMain attachLobby(SearchDuel duel, DecisionPlayer bot, Deck botDeck, Player human, Deck humanDeck,
+                                  JsonObject config, java.util.function.Consumer<Map<String,Object>> output) {
+        var engine=new EngineMain(null,SearchPolicyBridge.Cache.shared(),output);
+        engine.configure(config);
+        if(!engine.unifiedSearch || !engine.deferActionSearch || engine.actionSearchNodes==0 || !engine.searchSlots.equals(Set.of(0)))
+            throw new IllegalArgumentException("Expected unified deferred search for only the bot seat");
+        engine.game=duel;
+        engine.players.put(0,bot); engine.players.put(1,human);
+        engine.registerDeck(bot,botDeck);engine.registerDeck(human,humanDeck);
+        if(config.has(DeckContext.KEY)) duel.deckContexts(Map.of(bot.getId(),DeckContext.parse(config.getAsJsonObject(DeckContext.KEY))));
+        RichSearchFeatures.ENABLED.add(duel.getId());
+        duel.addPlayerQueryEventListener(event -> {
+            var actor=duel.getPlayer(event.getPlayerId());
+            if(actor!=null && bot.getId().equals(actor.getTurnControlledBy())) engine.query(event);
+        });
+        return engine;
+    }
+
+    static mage.game.mulligan.Mulligan lobbyMulligan() {
+        return OPENING_MULLIGAN==null ? new LondonMulligan(0) : new SearchLondonMulligan();
+    }
+
+    void lobbyCommand(JsonObject command) {
+        String action=command.get("action").getAsString();
+        JsonObject args=command.getAsJsonObject("args");
+        if(action.equals("searchPolicyResult")) {policyBridge.complete(args);return;}
+        String requestId=command.get("requestId").getAsString();
+        try {
+            if(action.equals("searchDecision")) {requestSearch(args,requestId);return;}
+            if(action.equals("cardNameCatalog")) {
+                emit(map("type","result","requestId",requestId,"ok",true,"data",map("names",CardRepository.instance.getNames())));
+                return;
+            }
+            if(!action.startsWith("sendPlayer") || args.get("slot").getAsInt()!=0)
+                throw new IllegalArgumentException("Invalid lobby bot command");
+            respond(action,args);
+            emit(map("type","result","requestId",requestId,"ok",true,"data",map()));
+        } catch(RuntimeException failure) {emit(commandFailure(requestId,failure));}
+    }
+
+    void closeLobby(boolean finished) {
+        try {
+            var bot=game.getPlayer(players.get(0).getId());
+            if(finished) emit(map("type","event","slot",0,"method","END_GAME_INFO","objectId",game.getId(),
+                "data",map("gameView",view(bot.getId()),"clientPlayer",map("playerId",bot.getId()),
+                           "won",bot.hasWon(),"lost",bot.hasLost(),"draw",bot.hasDrew())));
+        } finally {
+            closeOpponents();pending.clear();RichSearchFeatures.ENABLED.remove(game.getId());
+            if(!finished) game.concede(players.get(0).getId());
+        }
+    }
+
     private Deck deck(JsonObject raw) throws Exception {
         if(raw.has("commanders") && raw.getAsJsonArray("commanders").size()>0)
             throw new IllegalArgumentException("Direct adapter currently supports constructed two-player decks, not Commander");

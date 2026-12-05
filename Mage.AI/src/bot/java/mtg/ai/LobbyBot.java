@@ -38,6 +38,7 @@ public final class LobbyBot implements MageClient {
     private final MageVersion version = new MageVersion(LobbyBot.class);
     private volatile UUID tableId;
     private volatile UUID gameId;
+    private volatile boolean nativeDecisions;
     private String username;
 
     private LobbyBot(PrintStream wire) {
@@ -138,7 +139,10 @@ public final class LobbyBot implements MageClient {
                     .map(table -> Map.of("tableId", table.getTableId(), "tableState", table.getTableState())).toList();
             case "startMatch" -> require(session.startMatch(session.getMainRoomId(), ownTable(args)), "Cannot start match");
             case "removeTable" -> require(session.removeTable(session.getMainRoomId(), ownTable(args)), "Cannot remove bot table");
-            case "joinGame" -> require(session.joinGame(ownGame(args)), "Cannot open bot game");
+            case "joinGame" -> {
+                nativeDecisions = args.has("nativeDecisions") && args.get("nativeDecisions").getAsBoolean();
+                yield require(session.joinGame(ownGame(args)), "Cannot open bot game");
+            }
             case "sendPlayerBoolean" -> require(session.sendPlayerBoolean(ownGame(args), args.get("value").getAsBoolean()), action);
             case "sendPlayerInteger" -> require(session.sendPlayerInteger(ownGame(args), args.get("value").getAsInt()), action);
             case "sendPlayerString" -> require(session.sendPlayerString(ownGame(args), args.get("value").getAsString()), action);
@@ -235,6 +239,7 @@ public final class LobbyBot implements MageClient {
         String method = callback.getMethod().name();
         UUID objectId = callback.getObjectId();
         boolean startGame = method.equals("START_GAME");
+        if (nativeDecisions && !startGame) return;
         if (objectId == null || (!startGame && (!objectId.equals(gameId)
                 || !(method.startsWith("GAME_") || method.equals("END_GAME_INFO"))))) return;
         try {

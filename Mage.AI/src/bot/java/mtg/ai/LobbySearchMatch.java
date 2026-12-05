@@ -74,6 +74,7 @@ public final class LobbySearchMatch extends MatchImpl {
 
     private final Settings settings = Settings.load();
     private LobbyHumanRecorder recorder;
+    private LobbyNativeSession nativeSession;
 
     public LobbySearchMatch(MatchOptions options) {
         super(options);
@@ -93,7 +94,9 @@ public final class LobbySearchMatch extends MatchImpl {
         }
         boolean search = !options.getGameType().equals(RECORD);
         boolean record = !options.getGameType().equals(NAME);
-        BotPlayer bot = new BotPlayer(source, settings, search);
+        String socket = System.getenv().getOrDefault("MTG_AI_NATIVE_LOBBY_SOCKET", "");
+        boolean nativePlay = search && !socket.isBlank();
+        DecisionPlayer bot = nativePlay ? new NativeBotPlayer(source) : new BotPlayer(source, settings, search);
         players.set(botSeat, new MatchPlayer(players.get(botSeat), bot));
         int humanSeat = 1 - botSeat;
         Path output = null;
@@ -108,7 +111,7 @@ public final class LobbySearchMatch extends MatchImpl {
             recorder = new LobbyHumanRecorder(human);
             players.set(humanSeat, new MatchPlayer(players.get(humanSeat), recorder));
         }
-        var mulligan = options.getMulliganType().getMulligan(options.getFreeMulligans());
+        var mulligan = nativePlay ? EngineMain.lobbyMulligan() : options.getMulliganType().getMulligan(options.getFreeMulligans());
         int life = options.isCustomStartLifeEnabled() ? options.getCustomStartLife() : 20;
         int hand = options.isCustomStartHandSizeEnabled() ? options.getCustomStartHandSize() : 7;
         var game = search ? new SearchDuel(options.getAttackOption(), options.getRange(), mulligan, 60, life, hand)
@@ -117,7 +120,7 @@ public final class LobbySearchMatch extends MatchImpl {
         initGame(game);
         // GameController installs its network listener afterwards. Only the
         // bot's own pending priority query gets the whitelisted score DTO.
-        game.addPlayerQueryEventListener(event -> bot.observe(game, event));
+        if (bot instanceof BotPlayer legacy) game.addPlayerQueryEventListener(event -> legacy.observe(game, event));
         if (record) {
             try {
                 recorder.start(game, getPlayer(recorder.getId()).getDeck(), options.getDeckType(), output);
@@ -128,12 +131,47 @@ public final class LobbySearchMatch extends MatchImpl {
             var recording = recorder;
             game.addPlayerQueryEventListener(event -> recording.observe(game, event));
         }
+        if (nativePlay) {
+            var opponent = players.get(humanSeat);
+            try {
+                nativeSession = new LobbyNativeSession(Path.of(socket), (SearchDuel) game, bot,
+                        players.get(botSeat).getDeck(), opponent.getPlayer(), opponent.getDeck());
+            } catch (IOException | RuntimeException ex) {
+                LOG.error("Cannot attach checkpoint to native lobby duel", ex);
+                throw new GameException("Cannot attach checkpoint to native lobby duel: " + ex.getMessage());
+            }
+        }
         games.add(game);
     }
 
     @Override public void endGame() {
         if (recorder != null && getGame() != null) recorder.finish(getGame());
+        if (nativeSession != null) {
+            try { nativeSession.close(true); }
+            catch (RuntimeException ex) { LOG.warn("Cannot deliver native lobby result", ex); }
+        }
         super.endGame();
+    }
+
+    private static final class NativeBotPlayer extends DecisionPlayer {
+        NativeBotPlayer(HumanPlayer source) { super(source, new PlayerResponse()); }
+
+        private <T> T nativeSearch(Game game, java.util.function.Supplier<T> action) {
+            if (game.isSimulation()) return action.get();
+            ActionSearch.enable(true);
+            ActionSearch.enableCastFilter(true);
+            try { return action.get(); }
+            finally { ActionSearch.enable(false); ActionSearch.enableCastFilter(false); }
+        }
+
+        @Override public boolean priority(Game game) { return nativeSearch(game, () -> super.priority(game)); }
+        @Override public boolean chooseMulligan(Game game) { return nativeSearch(game, () -> super.chooseMulligan(game)); }
+        @Override public void selectAttackers(Game game, java.util.UUID actor) {
+            nativeSearch(game, () -> { super.selectAttackers(game, actor); return null; });
+        }
+        @Override public void selectBlockers(mage.abilities.Ability ability, Game game, java.util.UUID actor) {
+            nativeSearch(game, () -> { super.selectBlockers(ability, game, actor); return null; });
+        }
     }
 
     private static final class BotPlayer extends DecisionPlayer {
