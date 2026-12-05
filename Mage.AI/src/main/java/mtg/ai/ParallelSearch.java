@@ -149,7 +149,14 @@ final class ParallelSearch implements AutoCloseable {
     }
     <T> Future<T> infer(java.util.function.Supplier<T> work) {
         long queued=System.nanoTime();var taskProfile=profile;
-        return inference.submit(() -> taskProfile.measure("inference",queued,work));
+        var job=new FutureTask<T>(() -> taskProfile.measure("inference",queued,work)) {
+            @Override public boolean cancel(boolean interrupt) {
+                // Interrupting a lobby socket write closes the shared duel channel.
+                // Discard the result; the running bridge call has its own deadline.
+                return super.cancel(false);
+            }
+        };
+        inference.execute(job);return job;
     }
     void cancelBelief(AsyncBeliefPlanner.Session owner) {
         beliefPending.entrySet().removeIf(entry -> {
@@ -236,8 +243,8 @@ final class ParallelSearch implements AutoCloseable {
     }
     public void close() {
         cancelJobs();
-        // shutdownNow also interrupts running tasks, even already-cancelled futures.
-        simulations.shutdown();inference.shutdownNow();
+        // Do not interrupt running jobs, even those whose futures were cancelled.
+        simulations.shutdown();inference.shutdown();
         // Every job owns its mutable state. Late completions cannot publish into a finished search.
     }
 }
