@@ -1,0 +1,114 @@
+diff --git a/Mage.Proxy/src/main/java/org/mage/proxy/DeckValidation.java b/Mage.Proxy/src/main/java/org/mage/proxy/DeckValidation.java
+index bd9affc..0641897 100644
+--- a/Mage.Proxy/src/main/java/org/mage/proxy/DeckValidation.java
++++ b/Mage.Proxy/src/main/java/org/mage/proxy/DeckValidation.java
+@@ -64,0 +65,4 @@ public final class DeckValidation {
++    static void useServerCardDatabase() {
++        STATE.set(isDatabasePopulated() ? State.READY : State.FAILED);
++    }
++
+diff --git a/Mage.Proxy/src/main/java/org/mage/proxy/GameCommands.java b/Mage.Proxy/src/main/java/org/mage/proxy/GameCommands.java
+index baa3364..f0a269c 100644
+--- a/Mage.Proxy/src/main/java/org/mage/proxy/GameCommands.java
++++ b/Mage.Proxy/src/main/java/org/mage/proxy/GameCommands.java
+@@ -260,7 +260,2 @@ final class GameCommands {
+-                UUID gameId = JsonArgs.uuid(args, "gameId", null);
+-                UUID playerId = JsonArgs.uuid(args, "playerId", null);
+-                java.util.Map<String, java.util.List<String>> zones = JsonArgs.stringListMap(
+-                        args.has("zones") && args.get("zones").isJsonObject() ? args.getAsJsonObject("zones") : null);
+-                boolean ok = gameId != null && playerId != null && zones != null
+-                        && ctx.session().cheatSetup(gameId, playerId, zones);
+-                ctx.gateway().send(conn, ProxyProtocol.resultJson(action, requestId, ok, ok ? null : ProxyProtocol.ERR_FAILED, null));
++                ctx.gateway().send(conn, ProxyProtocol.resultJson(action, requestId, false,
++                        ProxyProtocol.ERR_FAILED, "Nexus fork test commands are not supported"));
+diff --git a/Mage.Proxy/src/main/java/org/mage/proxy/Gateway.java b/Mage.Proxy/src/main/java/org/mage/proxy/Gateway.java
+index 9b9ddca..49c0fd6 100644
+--- a/Mage.Proxy/src/main/java/org/mage/proxy/Gateway.java
++++ b/Mage.Proxy/src/main/java/org/mage/proxy/Gateway.java
+@@ -77,3 +77 @@ public class Gateway extends WebSocketServer {
+-    public Gateway(Config config) {
+-        this(config, config.getWsPort());
+-    }
++    private final java.util.function.Function<mage.interfaces.MageClient, mage.remote.SessionImpl> sessions;
+@@ -81,2 +79,2 @@ public class Gateway extends WebSocketServer {
+-    public Gateway(Config config, int port) {
+-        super(new InetSocketAddress(config.getBindAddress(), port), drafts());
++    public Gateway(Config config, java.util.function.Function<mage.interfaces.MageClient, mage.remote.SessionImpl> sessions) {
++        super(new InetSocketAddress(config.getBindAddress(), config.getWsPort()), drafts());
+@@ -83,0 +82 @@ public class Gateway extends WebSocketServer {
++        this.sessions = sessions;
+@@ -325,8 +323,0 @@ public class Gateway extends WebSocketServer {
+-        // A bind failure is not a degraded proxy, it is a corpse: the process would keep answering
+-        // HTTP (and report /ready) while another process owns the WebSocket port, which reads as
+-        // every script failing in a different way. Refuse to look alive.
+-        if (ex instanceof java.net.BindException) {
+-            logger.log(Level.SEVERE, "cannot bind the WebSocket port " + config.getWsPort()
+-                    + " (another proxy still holds it?); exiting instead of running half-alive", ex);
+-            System.exit(1);
+-        }
+@@ -392,2 +383,2 @@ public class Gateway extends WebSocketServer {
+-            host = args.has("host") ? args.get("host").getAsString() : config.getServerHost();
+-            port = args.has("port") ? args.get("port").getAsInt() : config.getServerPort();
++            host = config.getServerHost();
++            port = config.getServerPort();
+@@ -486 +477 @@ public class Gateway extends WebSocketServer {
+-        return new ProxyClient(config, this);
++        return new ProxyClient(config, this, sessions);
+diff --git a/Mage.Proxy/src/main/java/org/mage/proxy/MatchOptionsParser.java b/Mage.Proxy/src/main/java/org/mage/proxy/MatchOptionsParser.java
+index eacc106..9f179da 100644
+--- a/Mage.Proxy/src/main/java/org/mage/proxy/MatchOptionsParser.java
++++ b/Mage.Proxy/src/main/java/org/mage/proxy/MatchOptionsParser.java
+@@ -62,6 +61,0 @@ final class MatchOptionsParser {
+-        // modo test: no barajar el mazo inicial (la librería queda en el orden
+-        // enviado); los servidores sin modificar ignoran el campo
+-        options.setSkipInitShuffling(JsonArgs.getBool(args, "skipInitShuffling", false));
+-        // modo test: sin sorteo aleatorio de starting player (el primer jugador de
+-        // la mesa empieza); los servidores sin modificar ignoran el campo
+-        options.setSkipStartingPlayerChoice(JsonArgs.getBool(args, "skipStartingPlayerChoice", false));
+diff --git a/Mage.Proxy/src/main/java/org/mage/proxy/ProxyClient.java b/Mage.Proxy/src/main/java/org/mage/proxy/ProxyClient.java
+index f5c7cc1..7d6002a 100644
+--- a/Mage.Proxy/src/main/java/org/mage/proxy/ProxyClient.java
++++ b/Mage.Proxy/src/main/java/org/mage/proxy/ProxyClient.java
+@@ -158 +158 @@ public class ProxyClient implements MageClient, CommandContext {
+-    public ProxyClient(Config config, Gateway gateway) {
++    public ProxyClient(Config config, Gateway gateway, java.util.function.Function<MageClient, SessionImpl> sessions) {
+@@ -161 +161 @@ public class ProxyClient implements MageClient, CommandContext {
+-        this.session = new SessionImpl(this);
++        this.session = sessions.apply(this);
+@@ -164 +164 @@ public class ProxyClient implements MageClient, CommandContext {
+-        this.simManager = new SimManager(config, this::broadcastError, gateway.simRoster());
++        this.simManager = new SimManager(config, this::broadcastError, gateway.simRoster(), sessions);
+@@ -1008,2 +1008,2 @@ public class ProxyClient implements MageClient, CommandContext {
+-                    String host = JsonArgs.str(args, "host", config.getServerHost());
+-                    int port = JsonArgs.getInt(args, "port", config.getServerPort());
++                    String host = config.getServerHost();
++                    int port = config.getServerPort();
+diff --git a/Mage.Proxy/src/main/java/org/mage/proxy/SimManager.java b/Mage.Proxy/src/main/java/org/mage/proxy/SimManager.java
+index 27eec47..8791471 100644
+--- a/Mage.Proxy/src/main/java/org/mage/proxy/SimManager.java
++++ b/Mage.Proxy/src/main/java/org/mage/proxy/SimManager.java
+@@ -37 +37,4 @@ final class SimManager {
+-    SimManager(Config config, Consumer<String> errorSink, SimRoster roster) {
++    private final java.util.function.Function<mage.interfaces.MageClient, mage.remote.SessionImpl> sessions;
++
++    SimManager(Config config, Consumer<String> errorSink, SimRoster roster,
++               java.util.function.Function<mage.interfaces.MageClient, mage.remote.SessionImpl> sessions) {
+@@ -38,0 +42 @@ final class SimManager {
++        this.sessions = sessions;
+@@ -86 +90 @@ final class SimManager {
+-                        seat.host, seat.port, seat.skill);
++                        seat.host, seat.port, seat.skill, sessions);
+@@ -148 +152 @@ final class SimManager {
+-            SimPlayer sim = new SimPlayer(nextSimUsername(), config.getPassword(), deck, serverHost, serverPort, skill);
++            SimPlayer sim = new SimPlayer(nextSimUsername(), config.getPassword(), deck, serverHost, serverPort, skill, sessions);
+diff --git a/Mage.Proxy/src/main/java/org/mage/proxy/SimPlayer.java b/Mage.Proxy/src/main/java/org/mage/proxy/SimPlayer.java
+index 1284159..464afd2 100644
+--- a/Mage.Proxy/src/main/java/org/mage/proxy/SimPlayer.java
++++ b/Mage.Proxy/src/main/java/org/mage/proxy/SimPlayer.java
+@@ -126 +126,2 @@ public class SimPlayer implements MageClient {
+-    public SimPlayer(String username, String password, DeckCardLists deck, String host, int port, int skill) {
++    public SimPlayer(String username, String password, DeckCardLists deck, String host, int port, int skill,
++                     java.util.function.Function<MageClient, SessionImpl> sessions) {
+@@ -134 +135 @@ public class SimPlayer implements MageClient {
+-        this.session = new SessionImpl(this);
++        this.session = sessions.apply(this);

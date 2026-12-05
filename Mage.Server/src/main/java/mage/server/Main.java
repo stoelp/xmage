@@ -298,10 +298,11 @@ public final class Main {
             // Parameter: serializationtype => jboss
             InvokerLocator serverLocator = new InvokerLocator(connection.getURI());
             if (!isAlreadyRunning(config, serverLocator)) {
+                MageServerImpl api = new MageServerImpl(managerFactory, adminPassword, testMode, detailsMode);
                 server = new MageTransporterServer(
                         managerFactory,
                         serverLocator,
-                        new MageServerImpl(managerFactory, adminPassword, testMode, detailsMode),
+                        api,
                         MageServer.class.getName(),
                         new MageServerInvocationHandler(managerFactory)
                 );
@@ -312,12 +313,43 @@ public final class Main {
                     logger.info("MAGE server running in test mode");
                 }
                 initStatistics();
+                try {
+                    startEmbeddedEndpoint(api, managerFactory, config.getPort());
+                } catch (Exception | java.util.ServiceConfigurationError ex) {
+                    server.stop();
+                    logger.fatal("Failed to start embedded Nexus endpoint", ex);
+                }
             } else {
                 logger.fatal("Unable to start MAGE server - another server is already started");
             }
         } catch (Exception ex) {
             logger.fatal("Failed to start server - " + connection.toString(), ex);
         }
+    }
+
+    private static void startEmbeddedEndpoint(MageServer api, ManagerFactory managers, int remotingPort) throws Exception {
+        String portSetting = System.getProperty("xmage.nexus.port");
+        if (portSetting == null) {
+            return;
+        }
+        int port = Integer.parseInt(portSetting);
+        if (port < 1 || port > 65535) {
+            throw new IllegalArgumentException("xmage.nexus.port must be between 1 and 65535");
+        }
+        Iterator<EmbeddedClientEndpoint> endpoints = java.util.ServiceLoader.load(EmbeddedClientEndpoint.class).iterator();
+        if (!endpoints.hasNext()) {
+            throw new IllegalStateException("Nexus endpoint is missing from the server classpath");
+        }
+        LocalClientTransport transport = new LocalClientTransport(api, managers.sessionManager());
+        AutoCloseable endpoint = endpoints.next().start(port, remotingPort, client -> new SessionImpl(client, transport));
+        Runtime.getRuntime().addShutdownHook(new Thread(() -> {
+            try {
+                endpoint.close();
+            } catch (Exception ex) {
+                logger.warn("Failed to stop embedded Nexus endpoint", ex);
+            }
+        }, "nexus-shutdown"));
+        logger.info("Embedded Nexus endpoint listening on ws://127.0.0.1:" + port);
     }
 
     static void initStatistics() {

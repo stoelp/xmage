@@ -1,6 +1,7 @@
 package mage.server.managers;
 
 import mage.MageException;
+import mage.interfaces.callback.ClientCallback;
 import mage.players.net.UserData;
 import mage.server.DisconnectReason;
 import mage.server.Session;
@@ -8,12 +9,15 @@ import mage.server.User;
 import org.jboss.remoting.callback.InvokerCallbackHandler;
 
 import java.util.Optional;
+import java.util.function.Consumer;
 
 public interface SessionManager {
 
     Optional<Session> getSession(String sessionId);
 
     void createSession(String sessionId, InvokerCallbackHandler callbackHandler);
+
+    String createLocalSession(Consumer<ClientCallback> callbacks);
 
     boolean registerUser(String sessionId, String userName, String password, String email) throws MageException;
 

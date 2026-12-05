@@ -1,6 +1,7 @@
 package mage.server;
 
 import mage.MageException;
+import mage.interfaces.callback.ClientCallback;
 import mage.players.net.UserData;
 import mage.server.managers.ManagerFactory;
 import mage.server.managers.SessionManager;
@@ -9,7 +10,9 @@ import org.apache.log4j.Logger;
 import org.jboss.remoting.callback.InvokerCallbackHandler;
 
 import java.util.Optional;
+import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
+import java.util.function.Consumer;
 
 /**
  * Server: manage all connections (first connection, after auth, after anon)
@@ -36,6 +39,16 @@ public class SessionManagerImpl implements SessionManager {
     public void createSession(String sessionId, InvokerCallbackHandler callbackHandler) {
         Session session = new Session(managerFactory, sessionId, callbackHandler);
         sessions.put(sessionId, session);
+    }
+
+    @Override
+    public String createLocalSession(Consumer<ClientCallback> callbacks) {
+        String id = UUID.randomUUID().toString();
+        Session session = new Session(managerFactory, id, callbacks);
+        // Anonymous Nexus logins must not replace loopback Remoting logins (e.g. the bot).
+        session.setHost("embedded-nexus");
+        sessions.put(id, session);
+        return id;
     }
 
     @Override
@@ -124,7 +137,7 @@ public class SessionManagerImpl implements SessionManager {
             return;
         }
 
-        if (checkUserDisconnection) {
+        if (checkUserDisconnection && session.getUserId() != null) {
             managerFactory.userManager().getUser(session.getUserId()).ifPresent(user -> {
                 user.onLostConnection(reason);
             });

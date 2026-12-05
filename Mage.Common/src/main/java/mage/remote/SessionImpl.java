@@ -32,6 +32,7 @@ import java.util.*;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.concurrent.TimeUnit;
+import java.util.function.Consumer;
 
 /**
  * Network: client side session
@@ -77,8 +78,23 @@ public class SessionImpl implements Session {
     private boolean jsonLogActive = false;
     private String lastError = "";
 
+    /** Optional in-process transport for a client hosted by the game server. */
+    public interface LocalTransport {
+        MageServer server();
+        String open(Consumer<ClientCallback> callbacks);
+        void close(String sessionId, boolean keepMySessionActive);
+        boolean isOpen(String sessionId);
+    }
+
+    private final LocalTransport localTransport;
+
     public SessionImpl(MageClient client) {
+        this(client, null);
+    }
+
+    public SessionImpl(MageClient client, LocalTransport localTransport) {
         this.client = client;
+        this.localTransport = localTransport;
     }
 
     @Override
@@ -264,7 +280,11 @@ public class SessionImpl implements Session {
                 logger.info("Logging: as username " + getUserName() + " to server " + connection.getHost() + ':' + connection.getPort());
                 boolean result;
 
-                if (connection.getAdminPassword() == null) {
+                if (localTransport != null) {
+                    serverState = server.getServerState();
+                    result = server.connectUser(connection.getUsername(), connection.getPassword(), sessionId,
+                            restoreSessionId, serverState.getVersion(), connection.getUserIdStr());
+                } else if (connection.getAdminPassword() == null) {
                     // for backward compatibility. don't remove twice call - first one does nothing but for version checking
                     result = server.connectUser(connection.getUsername(), connection.getPassword(), sessionId, restoreSessionId, client.getVersion(), connection.getUserIdStr());
                 } else {
@@ -273,18 +293,21 @@ public class SessionImpl implements Session {
 
                 if (result) {
                     // server state used in client side to setup game panels and dialogs, e.g. test mode info or available game types
-                    serverState = server.getServerState();
+                    if (localTransport == null) {
+                        serverState = server.getServerState();
+                    }
                     if (serverState == null) {
                         throw new MageVersionException(client.getVersion(), null);
                     }
 
                     // client side check for incompatible versions
-                    if (client.getVersion().compareTo(serverState.getVersion()) != 0) {
+                    if (localTransport == null && client.getVersion().compareTo(serverState.getVersion()) != 0) {
                         throw new MageVersionException(client.getVersion(), serverState.getVersion());
                     }
 
                     if (!connection.getUsername().equals(ADMIN_NAME)) {
-                        server.connectSetUserData(sessionId, connection.getUserData(), client.getVersion().toString(), connection.getUserIdStr());
+                        String version = (localTransport == null ? client.getVersion() : serverState.getVersion()).toString();
+                        server.connectSetUserData(sessionId, connection.getUserData(), version, connection.getUserIdStr());
                     }
 
                     logger.info("Logging: DONE");
@@ -317,13 +340,19 @@ public class SessionImpl implements Session {
         // it's anon connect without any user data (only version check)
 
         // close current connection
-        if (isConnected()) {
+        if (isConnected() || (localTransport != null && !sessionId.isEmpty())) {
             connectStop(true, false);
         }
 
         this.connection = connection;
         this.canceled = false;
         sessionState = SessionState.CONNECTING;
+        if (localTransport != null) {
+            server = localTransport.server();
+            sessionId = localTransport.open(client::onCallback);
+            sessionState = SessionState.CONNECTED;
+            return true;
+        }
         lastRemotingTask = new RemotingTask() {
             @Override
             public boolean work() throws Throwable {
@@ -538,7 +567,7 @@ public class SessionImpl implements Session {
      */
     @Override
     public synchronized void connectStop(boolean askForReconnect, boolean keepMySessionActive) {
-        if (isConnected()) {
+        if (isConnected() || (localTransport != null && !sessionId.isEmpty())) {
             logger.info("Disconnecting...");
             sessionState = SessionState.DISCONNECTING;
         }
@@ -547,7 +576,11 @@ public class SessionImpl implements Session {
         }
 
         try {
-            if (callbackClient != null && callbackClient.isConnected()) {
+            if (localTransport != null && !sessionId.isEmpty()) {
+                String closingSessionId = sessionId;
+                sessionId = "";
+                localTransport.close(closingSessionId, keepMySessionActive);
+            } else if (callbackClient != null && callbackClient.isConnected()) {
                 if (keepMySessionActive) {
                     // hide real session from a server, so it will be active until timeout
                     callbackClient.setSessionId(KEEP_MY_OLD_SESSION);
@@ -573,7 +606,9 @@ public class SessionImpl implements Session {
 
         // clean resources
         if (server != null) {
-            TransporterClient.destroyTransporterClient(server);
+            if (localTransport == null) {
+                TransporterClient.destroyTransporterClient(server);
+            }
             server = null;
         }
         callbackClient = null;
@@ -665,6 +700,9 @@ public class SessionImpl implements Session {
 
     @Override
     public boolean isConnected() {
+        if (localTransport != null) {
+            return localTransport.isOpen(sessionId);
+        }
         if (callbackClient == null) {
             return false;
         }

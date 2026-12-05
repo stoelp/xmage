@@ -24,6 +24,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.locks.ReentrantLock;
+import java.util.function.Consumer;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -78,7 +79,12 @@ public class Session {
     private final AtomicInteger messageId = new AtomicInteger(0);
     private final Date timeConnected;
     private boolean isAdmin = false;
-    private final AsynchInvokerCallbackHandler callbackHandler;
+    @FunctionalInterface
+    private interface CallbackSink {
+        void send(ClientCallback callback, boolean async) throws HandleCallbackException;
+    }
+
+    private final CallbackSink callbackSink;
     private boolean valid = true;
 
     private final ReentrantLock lock;
@@ -89,18 +95,24 @@ public class Session {
     private final AtomicBoolean sending = new AtomicBoolean(); // one of the thread sending the callback
 
     public Session(ManagerFactory managerFactory, String sessionId, InvokerCallbackHandler callbackHandler) {
-        this.managerFactory = managerFactory;
-        this.sessionId = sessionId;
-        this.callbackHandler = (AsynchInvokerCallbackHandler) callbackHandler;
-        this.isAdmin = false;
-        this.timeConnected = new Date();
-        this.lock = new ReentrantLock();
-        this.callBackLock = new ReentrantLock();
-
-        // inject custom thread pool instead buggy jboss's
+        this(managerFactory, sessionId, (callback, async) ->
+                ((AsynchInvokerCallbackHandler) callbackHandler).handleCallbackOneway(new Callback(callback), async));
         if (ASYNC_MESSAGES) {
             setupAsyncSendingPool(callbackHandler);
         }
+    }
+
+    Session(ManagerFactory managerFactory, String sessionId, Consumer<ClientCallback> callbacks) {
+        this(managerFactory, sessionId, (callback, async) -> callbacks.accept(callback));
+    }
+
+    private Session(ManagerFactory managerFactory, String sessionId, CallbackSink callbackSink) {
+        this.managerFactory = managerFactory;
+        this.sessionId = sessionId;
+        this.callbackSink = callbackSink;
+        this.timeConnected = new Date();
+        this.lock = new ReentrantLock();
+        this.callBackLock = new ReentrantLock();
     }
 
     /**
@@ -571,10 +583,9 @@ public class Session {
                 // normal send
                 lastCallbackInfo = call.getInfo();
                 lockSet = true;
-                Callback callback = new Callback(call);
                 boolean sendAsync = ASYNC_MESSAGES
                         && call.getMethod().getType().canComeInAnyOrder();
-                callbackHandler.handleCallbackOneway(callback, sendAsync);
+                callbackSink.send(call, sendAsync);
                 return true;
             }
             if (valid) {
